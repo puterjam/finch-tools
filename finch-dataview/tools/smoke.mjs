@@ -463,15 +463,18 @@ async function main() {
     check('settings menu is localized from the bundled catalog', menu[0].label === '表格目录', menu.map((item) => item.label).join(' | '));
 
     // Icons: a bare id must be in Finch's built-in list, otherwise it renders as text.
+    // The ids Finch actually ships (extracted from app.asar's icon registry).
+    // `lucide:` is NOT a fallback to the whole Lucide set: the prefix is looked
+    // up in this same table, so anything outside it renders as nothing/text.
     const BUILTIN = new Set([
       'folder', 'hash', 'bot', 'check', 'clipboard', 'clipboard-check', 'clipboard-list', 'file', 'file-text',
-      'filter', 'git-branch', 'git-commit-horizontal', 'github', 'list', 'log-in', 'message-circle', 'puzzle',
-      'settings', 'sparkles', 'star', 'timer', 'toggle-left', 'toggle-right', 'wand-sparkles', 'zap', 'zoom-in',
-      'zoom-out', 'bird', 'book', 'bookmark', 'braces', 'briefcase-business', 'calendar', 'camera',
-      'circle-dollar-sign', 'cloud', 'coffee', 'dumbbell', 'gamepad-2', 'gift', 'globe', 'graduation-cap',
-      'heart', 'house', 'lightbulb', 'mic', 'music', 'newspaper', 'notebook-pen', 'palette', 'plane', 'rocket',
-      'scroll-text', 'shield', 'shopping-cart', 'smile', 'sprout', 'square-terminal', 'store', 'users',
-      'utensils', 'wallet',
+      'filter', 'git-branch', 'git-commit-horizontal', 'github', 'list', 'log-in', 'log-out', 'mail', 'mails',
+      'message-circle', 'puzzle', 'settings', 'sparkles', 'star', 'timer', 'toggle-left', 'toggle-right',
+      'wand-sparkles', 'zap', 'zoom-in', 'zoom-out', 'gift', 'book', 'music', 'braces', 'smile', 'palette',
+      'square-terminal', 'circle-dollar-sign', 'gamepad-2', 'coffee', 'camera', 'graduation-cap', 'heart',
+      'sprout', 'globe', 'plane', 'scroll-text', 'store', 'briefcase-business', 'lightbulb', 'dumbbell',
+      'utensils', 'house', 'notebook-pen', 'newspaper', 'mic', 'bookmark', 'shopping-cart', 'wallet', 'bird',
+      'calendar', 'users', 'rocket', 'cloud', 'shield', 'sliders-horizontal',
     ]);
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     const refs = [];
@@ -483,9 +486,13 @@ async function main() {
       }
     };
     walk(pkg.finch.contributes);
-    const badIcons = refs.filter((ref) => !/^(lucide|ext|model):/.test(ref) && !BUILTIN.has(ref));
-    check('every manifest icon is built-in or prefixed', badIcons.length === 0, badIcons.join(', '));
-    check('the table icon is explicitly lucide-prefixed', refs.every((ref) => ref !== 'table'));
+    const badIcons = refs.filter((ref) => {
+      if (ref.startsWith('ext:') || ref.startsWith('model:')) return false;
+      const id = ref.startsWith('lucide:') ? ref.slice('lucide:'.length) : ref;
+      return !BUILTIN.has(id);
+    });
+    check('every manifest icon resolves in the host icon table', badIcons.length === 0, badIcons.join(', '));
+    check('no bare id outside the host table (would render as text)', refs.every((ref) => ref.startsWith('ext:') || ref.startsWith('model:') || BUILTIN.has(ref)));
 
     // Callers kept healthy: the fake host's i18n must behave like the real one.
     check('fake host returns the key for an unknown key', host.ctx.i18n.t('panel.record.save') === 'panel.record.save');

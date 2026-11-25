@@ -17,7 +17,7 @@ import {
   Input,
   TextArea,
 } from '@finchtoys/ui';
-import { ArrowLeft, Columns3, Plus, Table2 } from 'lucide-react';
+import { ArrowLeft, Columns3, Plus, RefreshCw, Table2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -875,6 +875,16 @@ function TableView({
             />
           </div>
           <ColumnMenu state={state} onChange={onColumns} />
+          <Button
+            id="refreshBtn"
+            variant="ghost"
+            size="sm"
+            icon={<RefreshCw size={15} />}
+            aria-label={tr('panel.table.refresh')}
+            onClick={() => {
+              if (store.table) void openTable(store.table.slug);
+            }}
+          />
           <Button id="newRecord" variant="primary" size="sm" leadingIcon={<Plus size={14} />} onClick={openNewRecord}>
             {tr('panel.table.newRecord')}
           </Button>

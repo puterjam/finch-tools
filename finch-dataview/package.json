@@ -53,11 +53,11 @@
       "tools": true,
       "skills": true,
       "settingsMenu": {
-        "icon": "lucide:table",
+        "icon": "settings",
         "tooltip": "Data Tables settings"
       },
       "appView": {
-        "icon": "lucide:table",
+        "icon": "clipboard-list",
         "description": "Browse your Markdown tables, edit records, and keep views in sync with the AI.",
         "source": {
           "type": "local",
@@ -65,7 +65,7 @@
         }
       },
       "appPanel": {
-        "icon": "lucide:table",
+        "icon": "clipboard-list",
         "viewType": "dataview.panel",
         "instanceMode": "single",
         "showInLauncher": true,
@@ -76,18 +76,18 @@
         "toolbar": [
           {
             "id": "back",
-            "icon": "lucide:arrow-left",
+            "icon": "folder",
             "tooltip": "Back"
           },
           {
             "id": "new-table",
-            "icon": "lucide:plus",
+            "icon": "clipboard",
             "label": "New table",
             "tooltip": "Create a table"
           },
           {
             "id": "new-record",
-            "icon": "lucide:file-plus-2",
+            "icon": "file",
             "label": "New record",
             "tooltip": "Add a record"
           },
@@ -96,21 +96,16 @@
           },
           {
             "id": "import",
-            "icon": "lucide:upload",
+            "icon": "log-in",
             "tooltip": "Import CSV"
           },
           {
             "id": "export",
-            "icon": "lucide:download",
+            "icon": "log-out",
             "tooltip": "Export CSV"
           },
           {
             "type": "spacer"
-          },
-          {
-            "id": "refresh",
-            "icon": "lucide:refresh-cw",
-            "tooltip": "Rescan files"
           }
         ]
       }

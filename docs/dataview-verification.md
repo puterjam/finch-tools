@@ -135,7 +135,27 @@ updated: 2026-11-25
 
 ### 图标渲染成文字「table」
 
-`table` 不在 Finch 内置图标表里，而「不在内置表、又没有 `lucide:` / `ext:` / `model:` 前缀」的字符串会被当成纯文本渲染。三处声明全改成 `lucide:table`；工具栏那 6 个（`arrow-left` / `plus` / `file-plus-2` / `upload` / `download` / `refresh-cw`）同样不在内置表里，一并加前缀。smoke 现在会遍历 manifest 里所有 `icon` 字段：不在内置白名单里又没前缀的直接失败，并单独断言 `table` 这个词不再出现。
+`table` 不在 Finch 内置图标表里，会被当成纯文本渲染。三处声明改成带前缀之后仍然不对——把宿主
+`app.asar` 里的 `OAuthDialogContent` 解开才发现：**`lucide:` 并不是「任意 Lucide 名都能解析」**，
+它只在一张内置表里查（当前版本 66 个 id），查不到同样退化成没有图标。`table`、`arrow-left`、
+`plus`、`file-plus-2`、`upload`、`download`、`refresh-cw` 全部不在表里，所以工具栏那排也一直是文字。
+
+按宿主真有的 id 重新映射：
+
+| 位置 | 原值 | 现值 |
+|---|---|---|
+| appView / appPanel 图标 | `table` | `clipboard-list` |
+| 设置菜单图标 | `table` | `settings` |
+| 工具栏 返回 / 新建表格 / 新建记录 | `arrow-left` / `plus` / `file-plus-2` | `folder` / `clipboard` / `file` |
+| 工具栏 导入 / 导出 | `upload` / `download` | `log-in` / `log-out` |
+| 工具栏 重新扫描 | `refresh-cw` | 移除（表里没有刷新图标），改成页面内 `RefreshCw` 按钮 |
+
+页面内的图标（返回箭头、加号、列、刷新）是我们自己打包的 lucide-react，不受宿主白名单限制。
+
+验证方式：用宿主自己的解析逻辑跑一遍安装目录里的 manifest——把 `lucide:` 去掉后查那张表，
+8 个引用全部命中（`all icon refs resolve in the host table`）；另外把这几个 id 单独渲染成图确认
+形状是想要的（文件夹、剪贴板、文件、登录/登出箭头）。smoke 现在只认这张 66 个 id 的表：
+裸 id 或 `lucide:` 里出现表外名字都直接失败，比「加了前缀就以为好了」严格。
 
 ### 面板文案显示原始 key
 

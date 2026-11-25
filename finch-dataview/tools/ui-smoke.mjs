@@ -290,6 +290,7 @@ await page.waitForSelector('#recordsBody tr');
   check('header follows the schema', headers.length === 5 && headers[1].includes('Title'), headers.join('|'));
   const name = await page.locator('#tableName').textContent();
   check('table title rendered', name === 'Mini apps', String(name));
+  check('in-page toolbar icons are SVGs', (await page.locator('#columnsBtn svg').count()) > 0 && (await page.locator('#refreshBtn svg').count()) > 0);
 
   await page.fill('#searchInput', 'Record 3');
   const visible = await page.locator('#recordsBody tr').count();
