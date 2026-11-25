@@ -23,6 +23,8 @@ import { applyQuery, QueryError, type FilterSpec, type Row, type SortSpec } from
 import {
   COLUMN_TYPES,
   ConflictError,
+  clearFieldValues,
+  columnsForNewFields,
   contentRev,
   createIndex,
   defaultTablesRoot,
@@ -34,6 +36,7 @@ import {
   loadCache,
   normalizeColumn,
   normalizeView,
+  resolveColumns,
   pathExists,
   readRecord,
   readTable,
@@ -42,11 +45,15 @@ import {
   scanTable,
   slugify,
   tableDir,
+  TITLE_KEY,
+  TITLE_LABEL,
   toRow,
   uniqueSlug,
   upsertRecord,
   writeTable,
   type ColumnDef,
+  type ColumnType,
+  type EffectiveColumn,
   type IndexState,
   type RecordDetail,
   type RecordEntry,
@@ -192,6 +199,29 @@ function coerceCsvValue(raw: string, column: ColumnDef | undefined): YamlValue {
   }
 }
 
+/**
+ * Every record write goes through here so that "fields come from the data"
+ * holds on both surfaces: after the file is written, any field the table never
+ * declared becomes a column, with its type frozen from the first value.
+ */
+async function persistRecord(
+  ctx: finch.MiniToolContext,
+  table: string,
+  id: string | undefined,
+  input: { fields?: YamlMap; body?: string; fill?: boolean },
+  options: { expectedRev?: string } = {},
+): Promise<{ result: Awaited<ReturnType<typeof upsertRecord>>; added: ColumnDef[] }> {
+  const index = await getIndex(ctx);
+  const meta = await readTable(index.tablesRoot, table);
+  const result = await upsertRecord(index.tablesRoot, table, meta, id, input, options);
+  const added = columnsForNewFields(meta, result.fields);
+  if (added.length) {
+    await writeTable(index.tablesRoot, { ...meta, columns: [...meta.columns, ...added] });
+  }
+  invalidateTable(table);
+  return { result, added };
+}
+
 // ── Panel registry ────────────────────────────────────────────────────────
 
 const livePanels = new Set<finch.AppPanel>();
@@ -258,7 +288,8 @@ async function buildTablePayload(
       slug: outcome.meta.slug,
       name: outcome.meta.name,
       description: outcome.meta.description,
-      columns: outcome.meta.columns,
+      // Declared columns plus every key the records actually use, typed.
+      columns: resolveColumns(outcome.meta, outcome.records.values()),
       views: outcome.meta.views,
       dir: outcome.meta.dir,
     },
@@ -315,6 +346,12 @@ interface PanelRequest {
   meta?: { name?: string; description?: string; columns?: unknown[]; views?: unknown[] };
   name?: string;
   description?: string;
+  key?: string;
+  label?: string;
+  columnType?: string | null;
+  hidden?: boolean;
+  field?: string;
+  value?: unknown;
   columns?: unknown[];
   csv?: string;
   root?: string;
@@ -346,20 +383,17 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
     case 'saveRecord': {
       const table = requireString(msg.table, 'table');
       const id = requireString(msg.record, 'record');
-      const index = await getIndex(ctx);
-      const meta = await readTable(index.tablesRoot, table);
       try {
-        const result = await upsertRecord(
-          index.tablesRoot,
+        const { result, added } = await persistRecord(
+          ctx,
           table,
-          meta,
           id,
           { fields: (msg.fields ?? {}) as YamlMap, body: typeof msg.body === 'string' ? msg.body : undefined },
           { expectedRev: typeof msg.rev === 'string' && msg.rev ? msg.rev : undefined },
         );
-        invalidateTable(table);
         await notifyChanged(ctx, { table, record: result.id, rev: result.rev, origin: 'panel' }, panel);
-        return { type: 'saved', table, record: result.id, rev: result.rev };
+        if (added.length) await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
+        return { type: 'saved', table, record: result.id, rev: result.rev, columns: added.map((column) => column.key) };
       } catch (err) {
         if (err instanceof ConflictError) {
           return {
@@ -386,15 +420,83 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       if (writable === 0 && typeof msg.body !== 'string') {
         throw new Error('Add at least one field before saving — an empty record would just be an empty file.');
       }
-      const index = await getIndex(ctx);
-      const meta = await readTable(index.tablesRoot, table);
-      const result = await upsertRecord(index.tablesRoot, table, meta, typeof msg.id === 'string' && msg.id ? msg.id : undefined, {
+      const { result, added } = await persistRecord(ctx, table, typeof msg.id === 'string' && msg.id ? msg.id : undefined, {
         fields,
         body: typeof msg.body === 'string' ? msg.body : undefined,
       });
-      invalidateTable(table);
       await notifyChanged(ctx, { table, record: result.id, rev: result.rev, origin: 'panel' }, panel);
-      return { type: 'created', table, record: result.id, rev: result.rev };
+      if (added.length) await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
+      return { type: 'created', table, record: result.id, rev: result.rev, columns: added.map((column) => column.key) };
+    }
+
+    // One cell at a time — the grid writes continuously, so it must not go
+    // through a whole-record save on every keystroke.
+    case 'saveCell': {
+      const table = requireString(msg.table, 'table');
+      const field = requireString(msg.field, 'field');
+      const raw = msg.value;
+      const value: YamlValue =
+        raw === null || raw === undefined || raw === '' ? null : typeof raw === 'boolean' || typeof raw === 'number' ? raw : String(raw);
+      const { result, added } = await persistRecord(ctx, table, typeof msg.record === 'string' && msg.record ? msg.record : undefined, {
+        fields: { [field]: value } as YamlMap,
+      });
+      await notifyChanged(ctx, { table, record: result.id, rev: result.rev, origin: 'panel' }, panel);
+      if (added.length) await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
+      return { type: 'cellSaved', table, record: result.id, rev: result.rev, columns: added.map((column) => column.key) };
+    }
+
+    case 'addColumn': {
+      const table = requireString(msg.table, 'table');
+      const key = requireString(msg.key, 'key').trim();
+      const index = await getIndex(ctx);
+      const meta = await readTable(index.tablesRoot, table);
+      if (meta.columns.some((column) => column.key === key)) {
+        throw new Error(`Column "${key}" already exists.`);
+      }
+      const type = COLUMN_TYPES.includes(msg.columnType as ColumnType) ? (msg.columnType as ColumnType) : undefined;
+      const column: ColumnDef = { key, label: typeof msg.label === 'string' && msg.label.trim() ? msg.label.trim() : key, ...(type ? { type } : {}) };
+      await writeTable(index.tablesRoot, { ...meta, columns: [...meta.columns, column] });
+      invalidateTable(table);
+      await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
+      return { type: 'columnAdded', table, column };
+    }
+
+    case 'updateColumn': {
+      const table = requireString(msg.table, 'table');
+      const key = requireString(msg.key, 'key');
+      const index = await getIndex(ctx);
+      const meta = await readTable(index.tablesRoot, table);
+      const columns = meta.columns.length
+        ? meta.columns
+        : resolveColumns(meta, (await scanTableNow(ctx, table)).records.values()).map((column) => ({ key: column.key, label: column.label, type: column.type }));
+      const position = columns.findIndex((column) => column.key === key);
+      if (position === -1) throw new Error(`Column "${key}" not found.`);
+      const current = columns[position] as ColumnDef;
+      const next: ColumnDef = { ...current };
+      if (typeof msg.label === 'string' && msg.label.trim()) next.label = msg.label.trim();
+      if (msg.columnType === 'auto' || msg.columnType === null) delete next.type;
+      else if (COLUMN_TYPES.includes(msg.columnType as ColumnType)) next.type = msg.columnType as ColumnType;
+      if (msg.hidden === true) next.hidden = true;
+      else if (msg.hidden === false) delete next.hidden;
+      const merged = [...columns];
+      merged[position] = next;
+      await writeTable(index.tablesRoot, { ...meta, columns: merged });
+      invalidateTable(table);
+      await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
+      return { type: 'columnUpdated', table, column: next };
+    }
+
+    case 'deleteColumn': {
+      const table = requireString(msg.table, 'table');
+      const key = requireString(msg.key, 'key');
+      if (key === TITLE_KEY) throw new Error('The 标题 column cannot be deleted.');
+      const index = await getIndex(ctx);
+      const meta = await readTable(index.tablesRoot, table);
+      await writeTable(index.tablesRoot, { ...meta, columns: meta.columns.filter((column) => column.key !== key) });
+      const cleared = await clearFieldValues(index.tablesRoot, table, [key]);
+      invalidateTable(table);
+      await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
+      return { type: 'columnDeleted', table, key, cleared };
     }
 
     case 'deleteRecord': {
@@ -434,7 +536,7 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       const name = requireString(msg.name, 'name');
       const slug = await uniqueSlug(await resolveTablesRoot(ctx), slugify(name, 'table'), '');
       const index = await getIndex(ctx);
-      const columns = (Array.isArray(msg.columns) ? msg.columns : []).map(normalizeColumn).filter((column): column is ColumnDef => column !== null);
+      const columns: ColumnDef[] = [{ key: TITLE_KEY, label: TITLE_LABEL, type: 'text' }];
       const meta: TableMeta = {
         slug,
         name,
@@ -456,7 +558,7 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       const meta = await readTable(index.tablesRoot, table);
       const outcome = await scanTableNow(ctx, table);
       const rows = rowsFor(outcome.records, { filter: msg.filter as FilterSpec | undefined, sort: msg.sort as SortSpec[] | undefined });
-      const columns = meta.columns.map((column) => column.key);
+      const columns = resolveColumns(meta, outcome.records.values()).map((column) => column.key);
       const header = ['id', ...columns.filter((key) => key !== 'id')];
       const body = rows.map((row) => header.map((key) => formatValue(row[key])));
       return { type: 'csv', table, csv: stringifyCsv([header, ...body]), count: rows.length };
@@ -465,20 +567,20 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
     case 'importCsv': {
       const table = requireString(msg.table, 'table');
       const index = await getIndex(ctx);
-      const meta = await readTable(index.tablesRoot, table);
       const { header, rows } = readCsvTable(requireString(msg.csv, 'csv'));
       const idKey = header.find((key) => key === 'id') ?? header.find((key) => key === 'title' || key === 'name');
       const created: string[] = [];
       for (const row of rows) {
         const fields: YamlMap = {};
+        const currentMeta = await readTable(index.tablesRoot, table);
         header.forEach((key, position) => {
           if (key === 'id') return;
-          const column = meta.columns.find((item) => item.key === key);
+          const column = currentMeta.columns.find((item) => item.key === key);
           const value = coerceCsvValue(row[position] ?? '', column);
           if (value !== null) fields[key] = value;
         });
         const id = idKey ? slugify(row[header.indexOf(idKey)] ?? '', '') : '';
-        const result = await upsertRecord(index.tablesRoot, table, meta, id || undefined, { fields });
+        const { result } = await persistRecord(ctx, table, id || undefined, { fields });
         created.push(result.id);
       }
       invalidateTable(table);
@@ -688,9 +790,12 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
       const name = requireString(input.name, 'name');
       const slug = typeof input.table === 'string' && input.table.trim() ? slugify(input.table, 'table') : await uniqueSlug(index.tablesRoot, slugify(name, 'table'), '');
       if (await pathExists(join(index.tablesRoot, slug, '_table.md'))) {
-        return text(`Table "${slug}" already exists. Use action=schema to change its columns.`, true);
+        return text(`Table "${slug}" already exists. Use action=upsert to add records, or action=schema to tweak its columns.`, true);
       }
-      const columns = (Array.isArray(input.columns) ? input.columns : []).map(normalizeColumn).filter((column): column is ColumnDef => column !== null);
+      // Name only. A new table starts with one 标题 column; every other column
+      // appears when a record actually has that field.
+      const given = (Array.isArray(input.columns) ? input.columns : []).map(normalizeColumn).filter((column): column is ColumnDef => column !== null);
+      const columns: ColumnDef[] = given.length ? given : [{ key: TITLE_KEY, label: TITLE_LABEL, type: 'text' }];
       const views = (Array.isArray(input.views) ? input.views : []).map(normalizeView).filter((view): view is ViewDef => view !== null);
       const meta: TableMeta = {
         slug,
@@ -705,7 +810,8 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
       invalidateTable(slug);
       await notifyChanged(ctx, { table: slug, kind: 'tables', origin: 'ai' });
       return text(
-        `Created table "${slug}" (${name}) with ${columns.length} columns: ${columns.map((column) => `${column.key}:${column.type}`).join(', ') || '(no columns yet)'}.\nWrite records with action=upsert (table="${slug}", fields={...}).`,
+        `Created table "${slug}" (${name}). Columns: ${columns.map((column) => `${column.key}:${column.type ?? 'auto'}`).join(', ')}.\n` +
+          `Write records with action=upsert — fields you have not declared become columns automatically.`,
       );
     }
 
@@ -715,21 +821,30 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
       const incoming = (Array.isArray(input.columns) ? input.columns : [])
         .map(normalizeColumn)
         .filter((column): column is ColumnDef => column !== null);
-      if (incoming.length === 0) return text('Pass columns[] to add or update at least one column.', true);
-      const merged = [...current.columns];
-      for (const column of incoming) {
-        const position = merged.findIndex((item) => item.key === column.key);
-        if (position >= 0) merged[position] = { ...merged[position], ...column } as ColumnDef;
-        else merged.push(column);
-      }
       const remove = Array.isArray(input.remove) ? input.remove.map((key) => String(key)) : [];
+      if (incoming.length === 0 && remove.length === 0) {
+        return text('Pass columns[] to add or update a column, or remove[] to delete one.', true);
+      }
+      const merged = [...current.columns];
+      for (const [index0, column] of incoming.entries()) {
+        const rawType = (Array.isArray(input.columns) ? input.columns[index0] : undefined) as { type?: unknown } | undefined;
+        const position = merged.findIndex((item) => item.key === column.key);
+        if (position >= 0) {
+          const next = { ...merged[position], ...column } as ColumnDef;
+          if (rawType?.type === 'auto') delete next.type;
+          merged[position] = next;
+        } else {
+          merged.push(column);
+        }
+      }
       const nextColumns = merged.filter((column) => !remove.includes(column.key));
       await writeTable(index.tablesRoot, { ...current, columns: nextColumns });
+      if (remove.length) await clearFieldValues(index.tablesRoot, table, remove);
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'ai' });
       return text(
         `Table "${table}" now has ${nextColumns.length} columns: ${nextColumns.map((column) => `${column.key}:${column.type}`).join(', ')}.` +
-          (remove.length ? ` Removed: ${remove.join(', ')} (record data is untouched).` : ''),
+          (remove.length ? ` Removed: ${remove.join(', ')} (their values were cleared from records).` : ''),
       );
     }
 
@@ -821,21 +936,25 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
       if (input.fields !== undefined && (typeof input.fields !== 'object' || input.fields === null || Array.isArray(input.fields))) {
         throw new Error('"fields" must be an object of { field: value }, e.g. { "status": "Published" }.');
       }
-      const meta = await readTable(index.tablesRoot, table);
       const fields = (input.fields ?? {}) as YamlMap;
       const writable = Object.values(fields).filter((value) => value !== undefined).length;
       if (writable === 0 && typeof input.body !== 'string') {
         throw new Error('upsert needs at least one field in "fields" (or a body). Nothing was written.');
       }
       const id = typeof input.record === 'string' && input.record.trim() ? input.record.trim() : undefined;
-      const result = await upsertRecord(index.tablesRoot, table, meta, id, {
+      const { result, added } = await persistRecord(ctx, table, id, {
         fields,
         body: typeof input.body === 'string' ? input.body : undefined,
         fill: input.fill === true,
       });
-      invalidateTable(table);
       await notifyChanged(ctx, { table, record: result.id, rev: result.rev, origin: 'ai' });
-      return text(`${result.created ? 'Created' : 'Updated'} record "${result.id}" in "${table}".\npath: ${result.path}\nrev: ${result.rev}`);
+      if (added.length) await notifyChanged(ctx, { table, kind: 'table', origin: 'ai' });
+      return text(
+        `${result.created ? 'Created' : 'Updated'} record "${result.id}" in "${table}".\npath: ${result.path}\nrev: ${result.rev}` +
+          (added.length
+            ? `\nnew columns: ${added.map((column) => `${column.key}:${column.type}`).join(', ')}`
+            : ''),
+      );
     }
 
     case 'delete': {

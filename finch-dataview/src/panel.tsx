@@ -36,12 +36,25 @@ interface TableListing {
   updatedAt: number;
 }
 
+type ColumnType = 'text' | 'number' | 'bool' | 'date' | 'url' | 'select' | 'multiselect';
+
 interface ColumnDef {
   key: string;
   label?: string;
-  type: 'text' | 'number' | 'bool' | 'date' | 'select' | 'url';
+  type?: ColumnType;
   options?: string[];
-  required?: boolean;
+  hidden?: boolean;
+  declared?: boolean;
+}
+
+/** A column the table actually shows (declared ones plus discovered fields). */
+interface EffectiveColumn {
+  key: string;
+  label: string;
+  type: ColumnType;
+  options?: string[];
+  hidden?: boolean;
+  declared: boolean;
 }
 
 interface ViewDef {
@@ -53,7 +66,8 @@ interface TableMeta {
   slug: string;
   name: string;
   description: string;
-  columns: ColumnDef[];
+  /** Already resolved by the backend: declared columns plus discovered fields. */
+  columns: EffectiveColumn[];
   views: ViewDef[];
 }
 
@@ -475,34 +489,14 @@ function openNewTable(): void {
     modal: {
       title: t()('panel.dialog.newTable.title'),
       submitLabel: t()('panel.dialog.create'),
-      fields: [
-        { key: 'name', label: t()('panel.dialog.newTable.name'), placeholder: 'Mini apps' },
-        { key: 'description', label: t()('panel.dialog.newTable.description') },
-        {
-          key: 'columns',
-          label: t()('panel.dialog.newTable.columns'),
-          type: 'textarea',
-          value: 'title | Title | text\nstatus | Status | select\nupdated | Updated | date\nnotes | Notes | text',
-          mono: true,
-        },
-      ],
+      // Only a name: columns are the table's own business, added from the
+      // header once there is data to describe.
+      fields: [{ key: 'name', label: t()('panel.dialog.newTable.name'), placeholder: '小程序清单' }],
       onSubmit: async (values) => {
-        const columns = String(values.columns || '')
-          .split('\n')
-          .map((line) => {
-            const [key, label, type] = line.split('|').map((part) => part.trim());
-            if (!key) return null;
-            const column: ColumnConfig = { key, type: (type || 'text') as ColumnDef['type'] };
-            if (label) column.label = label;
-            return column;
-          })
-          .filter((column): column is ColumnConfig => column !== null);
+        const name = String(values.name ?? '').trim();
+        if (!name) return;
         try {
-          const created = await call<{ table: string }>('createTable', {
-            name: values.name,
-            description: values.description,
-            columns,
-          });
+          const created = await call<{ table: string }>('createTable', { name });
           closeModal();
           await refreshTables();
           await openTable(created.table);
@@ -513,8 +507,6 @@ function openNewTable(): void {
     },
   });
 }
-
-type ColumnConfig = { key: string; label?: string; type: ColumnDef['type'] };
 
 function closeModal(): void {
   set({ modal: null });
@@ -774,51 +766,272 @@ function visibleColumns(state: Store): ColumnDef[] {
   return state.table.columns.filter((column) => !hidden.includes(column.key));
 }
 
-function ColumnMenu({ state, onChange }: { state: Store; onChange: (hidden: string[]) => void }): JSX.Element {
+/** Property type picker: 自动 first, then the seven Finch column kinds. */
+const COLUMN_TYPES: { value: string }[] = [
+  { value: 'auto' },
+  { value: 'text' },
+  { value: 'number' },
+  { value: 'date' },
+  { value: 'bool' },
+  { value: 'url' },
+  { value: 'select' },
+  { value: 'multiselect' },
+];
+
+function columnTypeOptions(): { value: string; label: string }[] {
   const tr = t();
-  const [open, setOpen] = useState(false);
-  const table = state.table;
-  if (!table) return <></>;
-  const hidden = state.columnsHidden[table.slug] ?? [];
+  return COLUMN_TYPES.map((option) => ({ value: option.value, label: tr(`panel.type.${option.value}`) }));
+}
+
+async function addColumnNow(key: string, columnType: string): Promise<void> {
+  if (!store.table) return;
+  const name = key.trim();
+  if (!name) return;
+  try {
+    await call('addColumn', {
+      table: store.table.slug,
+      key: name,
+      label: name,
+      columnType: columnType === 'auto' ? undefined : columnType,
+    });
+    await reloadRows();
+  } catch (error) {
+    showToast(message(error));
+  }
+}
+
+async function updateColumnNow(key: string, patch: { label?: string; columnType?: string | null; hidden?: boolean }): Promise<void> {
+  if (!store.table) return;
+  try {
+    await call('updateColumn', { table: store.table.slug, key, ...patch });
+    await reloadRows();
+  } catch (error) {
+    showToast(message(error));
+  }
+}
+
+async function deleteColumnNow(key: string): Promise<void> {
+  if (!store.table) return;
+  try {
+    await call('deleteColumn', { table: store.table.slug, key });
+    await reloadRows();
+  } catch (error) {
+    showToast(message(error));
+  }
+}
+
+/** One editable cell. Commits on blur/Enter; Enter and Tab move the cursor. */
+function Cell({
+  rowIndex,
+  columnIndex,
+  column,
+  value,
+  recordId,
+  dirty,
+}: {
+  rowIndex: number;
+  columnIndex: number;
+  column: EffectiveColumn;
+  value: unknown;
+  recordId: string | undefined;
+  dirty: boolean;
+}): JSX.Element {
+  const [draft, setDraft] = useState(() => formatValue(value));
+  const [editing, setEditing] = useState(false);
+  // Enter commits, then the focus move blurs the same input — without these
+  // two guards that second blur creates a duplicate record.
+  const lastCommitted = useRef(formatValue(value));
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (editing) return;
+    setDraft(formatValue(value));
+    lastCommitted.current = formatValue(value);
+  }, [value, editing]);
+
+  const commit = async (next: string) => {
+    if (next === lastCommitted.current || inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const payload: Record<string, unknown> = { table: store.table?.slug, field: column.key, value: next };
+      if (recordId) payload.record = recordId;
+      const result = await call<{ record: string }>('saveCell', payload);
+      lastCommitted.current = next;
+      if (!recordId) {
+        // The row graduated into a real record: clear the draft so the same
+        // value is not written a second time from the empty row.
+        setDraft('');
+        lastCommitted.current = '';
+        await reloadRows();
+      }
+    } catch (error) {
+      showToast(message(error));
+      setDraft(formatValue(value));
+      lastCommitted.current = formatValue(value);
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  const move = (columnOffset: number, rowOffset: number) => {
+    const target = `[data-cell="${rowIndex + rowOffset}:${columnIndex + columnOffset}"]`;
+    const node = document.querySelector<HTMLElement>(target);
+    if (node) {
+      node.focus();
+      if (node instanceof HTMLInputElement) node.select();
+    }
+  };
+
+  if (column.type === 'bool') {
+    return (
+      <td className="cell cell-bool">
+        <CheckBox
+          active={value === true || value === 'true'}
+          size="sm"
+          onToggle={() => {
+            void commit(value === true ? 'false' : 'true');
+          }}
+        />
+      </td>
+    );
+  }
+
   return (
-    <div className="menu-wrap">
-      <Button
-        id="columnsBtn"
-        variant="secondary"
+    <td className={`cell${dirty ? ' is-dirty' : ''}`}>
+      <input
+        className="cell-input"
+        data-cell={`${rowIndex}:${columnIndex}`}
+        data-field={column.key}
+        value={draft}
+        inputMode={column.type === 'number' ? 'decimal' : undefined}
+        type={column.type === 'date' ? 'text' : 'text'}
+        placeholder={column.type === 'date' ? 'YYYY-MM-DD' : ''}
+        onFocus={() => setEditing(true)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          void commit(draft.trim());
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            void commit(draft.trim()).then(() => move(0, 1));
+          } else if (event.key === 'Tab') {
+            event.preventDefault();
+            void commit(draft.trim()).then(() => {
+              const lastColumn = (store.table?.columns.filter((item) => !item.hidden).length ?? 1) - 1;
+              if (columnIndex >= lastColumn) move(-lastColumn, 1);
+              else move(1, 0);
+            });
+          } else if (event.key === 'Escape') {
+            setDraft(formatValue(value));
+            (event.target as HTMLInputElement).blur();
+          }
+        }}
+      />
+    </td>
+  );
+}
+
+function ColumnHeaderMenu({
+  column,
+  onClose,
+}: {
+  column: EffectiveColumn;
+  onClose: () => void;
+}): JSX.Element {
+  const [rename, setRename] = useState(column.label);
+  return (
+    <div id="columnMenu" className="column-menu" role="menu">
+      <label className="column-menu-label" htmlFor="columnRename">{t()('panel.column.name')}</label>
+      <Input
+        id="columnRename"
+        value={rename}
+        onChange={(event) => setRename(event.target.value)}
+        onBlur={() => {
+          if (rename.trim() && rename.trim() !== column.label) void updateColumnNow(column.key, { label: rename.trim() });
+        }}
         size="sm"
-        leadingIcon={<Columns3 size={14} />}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {tr('panel.table.columns')}
-      </Button>
-      {open && (
-        <div id="columnsMenu" className="menu">
-          {table.columns.map((column) => (
-            <div key={column.key} className="menu-row" data-column={column.key}>
-              <CheckBox
-                active={!hidden.includes(column.key)}
-                size="sm"
-                onToggle={() => {
-                  // Visible → hide it; hidden → show it again.
-                  const next = hidden.filter((key) => key !== column.key);
-                  if (!hidden.includes(column.key)) next.push(column.key);
-                  onChange(next);
-                }}
-              >
-                {column.label || column.key}
-              </CheckBox>
-            </div>
-          ))}
-        </div>
-      )}
+      />
+      <span className="column-menu-label">{t()('panel.column.type')}</span>
+      <div id="columnTypeSelect">
+        <InlineSelect
+          value={column.type}
+          options={columnTypeOptions().filter((option) => option.value !== 'auto')}
+          onChange={(next) => void updateColumnNow(column.key, { columnType: String(next) })}
+        />
+      </div>
+      <div className="column-menu-actions">
+        <Button variant="ghost" size="sm" data-action="hide" onClick={() => { void updateColumnNow(column.key, { hidden: true }); onClose(); }}>
+          {t()('panel.column.hide')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          data-action="delete"
+          disabled={column.key === 'title'}
+          onClick={() => {
+            set({
+              modal: {
+                title: t()('panel.column.deleteTitle', { name: column.label }),
+                body: t()('panel.column.deleteBody'),
+                submitLabel: t()('panel.column.delete'),
+                danger: true,
+                onSubmit: async () => {
+                  closeModal();
+                  await deleteColumnNow(column.key);
+                },
+              },
+            });
+            onClose();
+          }}
+        >
+          {t()('panel.column.delete')}
+        </Button>
+      </div>
     </div>
   );
 }
 
-function sortMark(state: Store, key: string): string {
-  const current = state.sort.find((item) => item.key === key);
-  if (!current) return '';
-  return current.dir === 'desc' ? ' ↓' : ' ↑';
+function AddColumnPopover({ onClose }: { onClose: () => void }): JSX.Element {
+  const [name, setName] = useState('');
+  const [columnType, setColumnType] = useState('auto');
+  return (
+    <div id="columnForm" className="add-column" role="dialog" aria-label={t()('panel.column.add')}>
+      <Input
+        id="columnName"
+        value={name}
+        placeholder={t()('panel.column.name')}
+        autoFocus
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && name.trim()) {
+            void addColumnNow(name, columnType).then(onClose);
+          }
+          if (event.key === 'Escape') onClose();
+        }}
+        size="sm"
+      />
+      <div id="columnType" className="add-column-type">
+        <span className="add-column-label">{t()('panel.column.type')}</span>
+        <InlineSelect value={columnType} options={columnTypeOptions()} onChange={(next) => setColumnType(String(next))} />
+      </div>
+      <div className="add-column-actions">
+        <Button variant="ghost" size="sm" onClick={onClose}>{t()('panel.column.cancel')}</Button>
+        <Button
+          id="columnSubmit"
+          variant="primary"
+          size="sm"
+          disabled={!name.trim()}
+          onClick={() => {
+            void addColumnNow(name, columnType).then(onClose);
+          }}
+        >
+          {t()('panel.column.create')}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function TableView({
@@ -830,8 +1043,10 @@ function TableView({
 }): JSX.Element {
   const tr = t();
   const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   const table = state.table;
-  const columns = visibleColumns(state);
+  const columns = state.table ? state.table.columns.filter((column) => !(state.columnsHidden[state.table?.slug ?? ''] ?? []).includes(column.key) && !column.hidden) : [];
   const needle = search.trim().toLowerCase();
   const rows = needle
     ? state.records.filter((record) => {
@@ -841,7 +1056,6 @@ function TableView({
     : state.records;
 
   const viewOptions = [{ value: '', label: tr('panel.table.allRecords') }, ...(table?.views ?? []).map((view) => ({ value: view.id, label: view.name }))];
-  // The empty label is what "no saved view" looks like.
   const viewValue = state.activeView || '';
 
   return (
@@ -874,7 +1088,31 @@ function TableView({
               size="sm"
             />
           </div>
-          <ColumnMenu state={state} onChange={onColumns} />
+          <div className="menu-wrap">
+            <Button id="columnsBtn" variant="secondary" size="sm" leadingIcon={<Columns3 size={14} />} onClick={() => setMenuFor(menuFor ? null : '__list__')}>
+              {tr('panel.table.columns')}
+            </Button>
+            {menuFor === '__list__' && (
+              <div id="columnsMenu" className="menu">
+                {table?.columns.map((column) => (
+                  <div key={column.key} className="menu-row" data-column={column.key}>
+                    <CheckBox
+                      active={!(state.columnsHidden[table.slug] ?? []).includes(column.key)}
+                      size="sm"
+                      onToggle={() => {
+                        const hidden = state.columnsHidden[table.slug] ?? [];
+                        const next = hidden.filter((key) => key !== column.key);
+                        if (!hidden.includes(column.key)) next.push(column.key);
+                        onColumns(next);
+                      }}
+                    >
+                      {column.label}
+                    </CheckBox>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <Button
             id="refreshBtn"
             variant="ghost"
@@ -885,66 +1123,90 @@ function TableView({
               if (store.table) void openTable(store.table.slug);
             }}
           />
-          <Button id="newRecord" variant="primary" size="sm" leadingIcon={<Plus size={14} />} onClick={openNewRecord}>
-            {tr('panel.table.newRecord')}
-          </Button>
         </div>
       </div>
       <div id="tableScroll" className="table-scroll">
         <table id="recordsTable" className="records">
           <thead>
             <tr id="recordsHead">
-              <th>
-                <button type="button" onClick={() => toggleSort(state, 'id')}>
-                  id{sortMark(state, 'id')}
-                </button>
-              </th>
+              <th className="id-col">id</th>
               {columns.map((column) => (
-                <th key={column.key} className={state.sort.some((item) => item.key === column.key) ? 'is-sorted' : ''}>
-                  <button type="button" onClick={() => toggleSort(state, column.key)}>
-                    {column.label || column.key}
-                    {sortMark(state, column.key)}
-                  </button>
+                <th key={column.key} data-column={column.key} className={state.sort.some((item) => item.key === column.key) ? 'is-sorted' : ''}>
+                  <span className="th-inner">
+                    <button type="button" className="th-label" onClick={() => toggleSort(state, column.key)}>
+                      {column.label}
+                      {sortMark(state, column.key)}
+                    </button>
+                    <button
+                      type="button"
+                      className="th-menu-btn"
+                      aria-label={`${column.label} · ${t()('panel.column.type')}`}
+                      onClick={() => setMenuFor(menuFor === column.key ? null : column.key)}
+                    >
+                      ⋯
+                    </button>
+                  </span>
+                  {menuFor === column.key && <ColumnHeaderMenu column={column} onClose={() => setMenuFor(null)} />}
                 </th>
               ))}
+              <th className="add-col">
+                <div className="add-col-wrap">
+                  <Button id="addColumnBtn" variant="ghost" size="sm" icon={<Plus size={14} />} aria-label={t()('panel.column.add')} onClick={() => setAdding((value) => !value)} />
+                  {adding && <AddColumnPopover onClose={() => setAdding(false)} />}
+                </div>
+              </th>
             </tr>
           </thead>
           <tbody id="recordsBody">
-            {rows.map((record) => (
-              <tr key={record.id} data-id={record.id} onClick={() => void openRecord(record.id)}>
-                <td className="cell-id">{record.id}</td>
-                {columns.map((column) => {
-                  const value = record.fields[column.key];
-                  const text = formatValue(value);
-                  if (!text) return <td key={column.key} className="cell-empty">—</td>;
-                  if (column.type === 'select') {
-                    return (
-                      <td key={column.key}>
-                        <Badge size="sm">{text}</Badge>
-                      </td>
-                    );
-                  }
-                  if (column.type === 'bool') {
-                    return <td key={column.key}>{value === true || value === 'true' ? '✓' : '✗'}</td>;
-                  }
-                  return (
-                    <td key={column.key} title={text}>
-                      {text}
-                    </td>
-                  );
-                })}
+            {rows.map((record, rowIndex) => (
+              <tr key={record.id} data-id={record.id}>
+                <td className="cell-id id-col">
+                  <button type="button" className="id-open" title={t()('panel.record.openDetail')} onClick={() => void openRecord(record.id)}>
+                    {record.id}
+                  </button>
+                </td>
+                {columns.map((column, columnIndex) => (
+                  <Cell
+                    key={column.key}
+                    rowIndex={rowIndex}
+                    columnIndex={columnIndex}
+                    column={column}
+                    value={record.fields[column.key]}
+                    recordId={record.id}
+                    dirty={false}
+                  />
+                ))}
+                <td className="add-col" />
               </tr>
             ))}
+            <tr id="newRecordRow" className="new-row">
+              <td className="cell-id id-col new-row-label">{t()('panel.record.newRow')}</td>
+              {columns.map((column, columnIndex) => (
+                <Cell
+                  key={`new-${column.key}`}
+                  rowIndex={rows.length}
+                  columnIndex={columnIndex}
+                  column={column}
+                  value=""
+                  recordId={undefined}
+                  dirty={false}
+                />
+              ))}
+              <td className="add-col" />
+            </tr>
           </tbody>
         </table>
-        {(rows.length === 0 || state.records.length === 0) && (
-          <p id="tableEmpty" className="table-empty">
-            {state.records.length === 0 ? tr('panel.table.empty') : tr('panel.table.emptyFiltered')}
-          </p>
-        )}
+        {state.records.length === 0 && <p id="tableEmpty" className="table-empty">{tr('panel.table.empty')}</p>}
+        {needle && rows.length === 0 && state.records.length > 0 && <p className="table-empty">{tr('panel.table.emptyFiltered')}</p>}
       </div>
     </section>
   );
+}
+
+function sortMark(state: Store, key: string): string {
+  const current = state.sort.find((item) => item.key === key);
+  if (!current) return '';
+  return current.dir === 'desc' ? ' ↓' : ' ↑';
 }
 
 function toggleSort(state: Store, key: string): void {
@@ -961,7 +1223,7 @@ function Field({
   onChange,
   readOnlyId,
 }: {
-  column: ColumnDef;
+  column: EffectiveColumn;
   value: string | boolean;
   onChange: (next: string | boolean) => void;
   readOnlyId?: boolean;
@@ -1086,7 +1348,7 @@ function RecordView({ state }: { state: Store }): JSX.Element {
   const table = state.table;
   const record = state.record;
   const isNew = !record;
-  const fields: ColumnDef[] = table ? [...table.columns] : [];
+  const fields: EffectiveColumn[] = table ? [...table.columns] : [];
   const extraKeys = Object.keys(state.draft).filter((key) => key !== '__id' && !fields.some((column) => column.key === key));
 
   return (

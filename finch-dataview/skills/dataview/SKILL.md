@@ -13,7 +13,7 @@ metadata:
 
 ```
 <tablesRoot>/<table>/
-  _table.md        # 表定义（列、视图），下划线开头 = 元文件
+  _table.md        # 列覆盖信息（顺序/标签/类型）与视图，下划线开头 = 元文件
   <record>.md      # 一条记录，文件名就是记录 id
 ```
 
@@ -21,14 +21,18 @@ metadata:
 - 没在 `_table.md` 里声明的 frontmatter 字段**不会丢失**：写回是合并写，你只传要改的字段。
 - 正文里的 `Key:: Value` 只读（v0.1.0 不允许改正文里的弱字段）；要改就用 `action=upsert` 传 `body` 整段重写。
 
-## 典型流程
+## 典型流程（数据优先）
 
 1. `action=status` — 看 `tablesRoot` 和已有表。
-2. `action=create` — 建表：`table`（目录名）、`name`、`columns[]`、可选 `views[]`。
-3. `action=upsert` — 逐条写记录（`table` + `record` + `fields`），或一次只改一两个字段。
-4. `action=query` — 按已存视图（`view`）或临时筛选（`filter` / `sort` / `group`）查。
+2. `action=create` — **只要 `name`**。新表只有一列「标题」，不需要提前设计字段。
+3. `action=upsert` — 直接写记录。`fields` 里出现的新字段会**自动变成列**，类型按值推断
+   （数字 / 日期 / 布尔 / 网址 / 数组→多选），推断结果写进 `_table.md` 并固定下来。
+4. `action=query` — 按已存视图或临时筛选查；列来自数据，不用先声明。
 5. `action=get` — 读一条完整记录（frontmatter + 正文 + 行内字段）。
-6. `action=delete` — 删记录：**只会移进 `.trash`**，没有永久删除。
+6. `action=delete` — 删记录：**只会移进 `.trash`**。
+
+`schema` 不再是前置步骤，只用于微调：改列顺序、改标签、改类型（传 `type: "auto"` 回到自动推断）、
+删列（`remove` 会清空该列的值，但记录文件都还在）。
 
 ## Action 一览
 
@@ -36,26 +40,35 @@ metadata:
 |---|---|---|
 | status | - | tablesRoot、表数量、索引状态、上次扫描耗时 |
 | list | - | 所有表：名称、记录数、列数、更新时间 |
-| create | table, name, columns[], views[], description? | 建表并写 `_table.md` |
-| schema | table, columns[], remove[] | 加/改列；`remove` 只删列定义，不动记录数据 |
+| create | name, table? | 建表，只需要名字；默认一列 `title` |
+| schema | table, columns[]?, remove[]? | 微调：改标签/类型/顺序，或删列（清值不删记录） |
 | query | table, view? / filter / sort / group / columns / format / limit | 查记录，返回紧凑 JSON；`format=markdown` 出 Markdown 表 |
 | get | table, record | 读一条记录 |
-| upsert | table, record?, fields, body?, fill? | 建/改记录；frontmatter 合并写 |
+| upsert | table, record?, fields, body?, fill? | 建/改记录；未声明的字段自动建列 |
 | delete | table, record | 移进 `<tablesRoot>/.trash/<table>/` |
-| view_save | table, view, name, filter?, sort?, group?, columns? | 保存/更新视图（写进 `_table.md#views`） |
-| import_csv | table, csv 或 path | 首行当列，`id`/`title`/`name` 列决定记录文件名 |
+| view_save | table, view, name, filter?, sort?, group?, columns? | 保存/更新视图 |
+| import_csv | table, csv 或 path | 首行当列，未知列按键名自动登记 |
 | export_csv | table, filter?/sort?/path? | 导出 CSV 文本，或写进 `path` |
 | scan | table? | 外部改动（手改文件、`git pull`）后重建索引 |
 
-## 列定义
+## 列与类型
+
+列有两种来源：**数据里出现的字段**，以及 `_table.md` 里的覆盖信息（顺序、标签、类型、隐藏）。
+正常情况你什么都不用做——`upsert` 写完，列就在表里了。
+
+需要显式控制时才用 `schema`：
 
 ```json
-{ "key": "status", "label": "状态", "type": "select", "options": ["草稿", "开发中", "已发布"] }
+{ "table": "小程序清单", "columns": [
+  { "key": "status", "label": "状态", "type": "select" },
+  { "key": "version", "label": "版本", "type": "text" }
+] }
 ```
 
-- `type`：`text | number | bool | date | select | url`，默认 `text`。
-- `label` 是给人看的名字，`key` 是 frontmatter 的键。
-- 记录 id 用 kebab-case，中文也可以（就是文件名）。
+- `type`：`text | number | date | bool | url | select | multiselect`；不写或写 `auto` 表示按数据推断。
+- 类型**推断一次就固定**：第一行是日期，后面再写文字也不会把列变成文本；要改就显式 `schema`。
+- `label` 是给人看的名字，`key` 是 frontmatter 的键（直接用中文名也行）。
+- 记录 id 用 kebab-case；不给 `record` 时按 `title` 推导，没有 title 就是 `record`、`record-2`…
 
 ## 查询 DSL
 
@@ -78,6 +91,7 @@ metadata:
 ## 写入约定
 
 - **只传要改的字段**。`upsert` 是合并写，未传的字段保持原样；传 `null` 表示删除该字段。
+- 新字段直接写进去，不要为了「先声明」而多跑一次 `schema`。
 - `updated` 每次写入自动刷新为当天日期；`created` 首次创建时写入。记录没有时间戳时按文件 mtime 兜底。
 - `body` 不传 = 保持原正文；传了 = 整段替换（包括行内 `Key:: Value`）。
 - 想「只补空值、不覆盖已有值」时传 `fill: true`。

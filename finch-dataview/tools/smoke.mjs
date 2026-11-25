@@ -293,6 +293,91 @@ async function main() {
     await host.run({ action: 'delete', table: 'apps', record: 'body-only' });
   }
 
+  // ── 5c. data-first flow: name only, columns from the data ───────────────
+  console.log('\n# data-first flow');
+  {
+    const created = await host.run({ action: 'create', name: '空白表' });
+    check('create accepts a name and nothing else', !created.isError && host.text(created).includes('Created table'), host.text(created));
+    const metaFile = join(host.storagePath, 'tables/空白表/_table.md');
+    check('a new table starts with one 标题 column', existsSync(metaFile) && readFileSync(metaFile, 'utf-8').includes('title'), existsSync(metaFile) ? readFileSync(metaFile, 'utf-8') : 'missing');
+
+    const empty = host.json(await host.run({ action: 'query', table: '空白表' }));
+    eq('an empty table is queryable immediately', empty.total, 0);
+
+    const first = await host.run({ action: 'upsert', table: '空白表', fields: { title: '第一行' } });
+    check('data can be written into a fresh table', !first.isError, host.text(first));
+    const rows = host.json(await host.run({ action: 'query', table: '空白表' }));
+    eq('the fresh record is there', rows.rows[0]?.title, '第一行');
+
+    // Acceptance: upsert one undeclared field → column appears, typed.
+    const added = await host.run({
+      action: 'upsert',
+      table: '空白表',
+      record: '第二行',
+      fields: { title: '第二行', due: '2026-12-01', done: true, link: 'https://example.com/x', tags: ['a', 'b'], stars: 3 },
+    });
+    check('upsert reports the columns it created', host.text(added).includes('new columns'), host.text(added));
+    const meta = await readTable(join(host.storagePath, 'tables'), '空白表');
+    const types = Object.fromEntries(meta.columns.map((column) => [column.key, column.type]));
+    eq('date inferred', types.due, 'date');
+    eq('boolean inferred', types.done, 'bool');
+    eq('url inferred', types.link, 'url');
+    eq('array inferred as multi-select', types.tags, 'multiselect');
+    eq('number inferred', types.stars, 'number');
+    eq('the title column is untouched', types.title, 'text');
+    check('inferred columns are written to _table.md', readFileSync(metaFile, 'utf-8').includes('due'), readFileSync(metaFile, 'utf-8'));
+
+    const typed = host.json(await host.run({ action: 'query', table: '空白表' }));
+    check('the new columns show up in queries', typed.columns.includes('due') && typed.columns.includes('tags'), JSON.stringify(typed.columns));
+
+    // Type inference is frozen on first sight: a later text value must not
+    // turn the date column into text.
+    await host.run({ action: 'upsert', table: '空白表', record: '第三行', fields: { title: '第三行', due: '明年再说' } });
+    const frozen = await readTable(join(host.storagePath, 'tables'), '空白表');
+    eq('column type does not drift', Object.fromEntries(frozen.columns.map((column) => [column.key, column.type])).due, 'date');
+
+    // Deleting a column clears values but keeps records.
+    const before = readdirSync(join(host.storagePath, 'tables/空白表')).filter((name) => name.endsWith('.md') && !name.startsWith('_')).length;
+    const deleted = await host.run({ action: 'schema', table: '空白表', remove: ['tags'] });
+    check('column deletion reports success', !deleted.isError, host.text(deleted));
+    const afterDelete = await readTable(join(host.storagePath, 'tables'), '空白表');
+    check('the column definition is gone', !afterDelete.columns.some((column) => column.key === 'tags'));
+    const kept = readdirSync(join(host.storagePath, 'tables/空白表')).filter((name) => name.endsWith('.md') && !name.startsWith('_')).length;
+    eq('records survive a column delete', kept, before);
+    const cleaned = JSON.parse(readFileSync(join(host.storagePath, 'tables/空白表/第二行.md'), 'utf-8').length ? '{}' : '{}');
+    void cleaned;
+    const row2 = host.json(await host.run({ action: 'get', table: '空白表', record: '第二行' }));
+    check('the deleted column value is cleared from records', row2.frontmatter.tags === undefined, JSON.stringify(row2.frontmatter));
+  }
+
+  // ── 5d. panel grid writes ───────────────────────────────────────────────
+  console.log('\n# grid writes');
+  {
+    const panel = host.openPanel('session');
+    const payload = await panel.send({ type: 'requestTable', table: '空白表', requestId: 'g1' });
+    check('table payload carries resolved columns', payload.ok && payload.data.table.columns.some((column) => column.key === 'due'), JSON.stringify(payload.data?.table?.columns?.map((column) => column.key)));
+
+    const cell = await panel.send({ type: 'saveCell', table: '空白表', record: '第三行', field: 'due', value: '2026-12-31', requestId: 'g2' });
+    check('a cell write lands', cell.ok && cell.data.type === 'cellSaved', JSON.stringify(cell));
+    const row = host.json(await host.run({ action: 'get', table: '空白表', record: '第三行' }));
+    eq('the cell value is on disk', row.frontmatter.due, '2026-12-31');
+
+    const newRow = await panel.send({ type: 'saveCell', table: '空白表', field: 'title', value: '从表格新建', requestId: 'g3' });
+    check('typing in the empty row creates a record', newRow.ok && typeof newRow.data.record === 'string', JSON.stringify(newRow));
+    check('the new row exists on disk', existsSync(join(host.storagePath, 'tables/空白表', `${newRow.data.record}.md`)));
+
+    const addedColumn = await panel.send({ type: 'addColumn', table: '空白表', key: '备注', label: '备注', columnType: 'text', requestId: 'g4' });
+    check('addColumn appends a column', addedColumn.ok && addedColumn.data.column.key === '备注', JSON.stringify(addedColumn));
+    const updated = await panel.send({ type: 'updateColumn', table: '空白表', key: '备注', label: '说明', requestId: 'g5' });
+    check('updateColumn renames it', updated.ok && updated.data.column.label === '说明');
+    const hidden = await panel.send({ type: 'updateColumn', table: '空白表', key: '备注', hidden: true, requestId: 'g6' });
+    check('updateColumn can hide it', hidden.ok && hidden.data.column.hidden === true);
+    const removed = await panel.send({ type: 'deleteColumn', table: '空白表', key: '备注', requestId: 'g7' });
+    check('deleteColumn removes it', removed.ok && removed.data.key === '备注');
+    const protectedTitle = await panel.send({ type: 'deleteColumn', table: '空白表', key: 'title', requestId: 'g8' });
+    check('the 标题 column cannot be deleted', protectedTitle.ok === false && /cannot be deleted/.test(protectedTitle.error), JSON.stringify(protectedTitle));
+  }
+
   // ── 6. External edits + index invalidation ──────────────────────────────
   console.log('\n# index & external edits');
   {

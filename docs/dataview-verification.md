@@ -89,7 +89,7 @@ updated: 2026-11-25
 
 ### ④ UI 侧：列表 → 详情 → 记录三级可看可改；落盘是合法 md
 
-`tools/ui-smoke.mjs`：真实 Chromium 加载 `dist/panel.html`，页面每个 `postMessage` 都转发进**真实后端处理器**（同一个 `handlePanelMessage`），因此「页面写了记录」是靠读磁盘文件验证的，不是靠桩。60 项全过，覆盖：
+`tools/ui-smoke.mjs`：真实 Chromium 加载 `dist/panel.html`，页面每个 `postMessage` 都转发进**真实后端处理器**（同一个 `handlePanelMessage`），因此「页面写了记录」是靠读磁盘文件验证的，不是靠桩。56 项全过，覆盖：
 
 - 列表卡片（表名、记录数、列数）、目录路径、appView 头部；
 - 表格页：40 条记录、表头跟随 schema、搜索过滤、已存视图过滤（只留 Published）、列显隐；
@@ -189,6 +189,45 @@ smoke 断言：三条非法调用全部报错、表目录文件数不变、不�
 
 ---
 
+## 1c. 产品改动：从「先设计字段」改成「从数据开始」
+
+舜子把方向改了：用户不关心字段，像 Excel / 飞书多维表格那样从关注数据开始。这一版按新流程重做。
+
+### 建表只要有名字
+
+创建弹窗只剩「表格名称」一个输入框（原来那块 `key | label | type` 的列定义整块删掉）。建完立刻进表格，
+默认只有一列「标题」。`create` 工具同理：只传 `name` 就行。
+
+### 列从数据里长出来
+
+- `_table.md` 的 `columns` 降级成**覆盖信息**：顺序、标签、类型、隐藏。缺失的列从记录里发现。
+- `upsert` 写未声明的字段 → 自动登记成列，类型按值推断（number / date / bool / url / 数组→multiselect）。
+- **推断一次就固定**：推断结果写进 `_table.md`，以后同一列写别的类型也不会漂移。
+- `created` / `updated` 是写入时维护的时间戳，不算列（不会出现在表头）。
+
+### 表格交互
+
+- 单元格直接编辑；**Enter 向下走、Tab 向右走**（最后一列 Tab 到下一行），Escape 撤销当前格。
+- 底部固定一个「新记录」空行，在任意一格打字并回车就创建记录，不再跳到全屏表单。
+- 表头右侧 `+`：输入属性名称 + 选类型（自动 / 文本 / 数字 / 日期 / 复选框 / 网址 / 选择 / 多选）。
+- 列名旁的 ⋯：改名、改类型、隐藏、删除。删列只清空这一列的值，**记录文件都还在**；「标题」列不可删。
+- 记录详情保留给长正文和行内字段，从 id 单元格进入。
+
+### 新补的两条验收
+
+| 验收 | 证据 |
+|---|---|
+| 空表建完能立刻录数据 | ui-smoke：`createTable(name)` → 表头只有 id + 标题 → 在空行打「第一条」回车 → 磁盘出现记录文件且 frontmatter 有 `title` |
+| 只 upsert 没声明过的字段，列自动出现且类型正确 | smoke：一次写入 `due/ done/ link/ tags/ stars` → `_table.md` 里 `date / bool / url / multiselect / number` 全部推断正确；随后写一个非日期值，`due` 仍是 `date`（不漂移） |
+
+### 实现上踩到的一个坑
+
+网格里「回车提交」之后焦点会移到下一格，同一格会再触发一次 blur → 提交。第一次提交创建了记录、
+第二次因为那一行的 `recordId` 还是空，又建了一条（`第一条-2`）。现在单元格记着上次提交的值并在提交中
+加锁，重复提交直接跳过；同时记录 id 只按 `title` / `name` 推导，不再把 `2026-12-31` 这种单元格值当文件名。
+
+---
+
 ## 2. 性能实测（设计文档 §11 要求）
 
 `npm run perf`：真实写入 N 个记录文件（每条约 300 字节、5 个 frontmatter 字段），跑真实 `query`/`scan`。
@@ -238,8 +277,8 @@ smoke 断言：三条非法调用全部报错、表目录文件数不变、不�
 cd finch-dataview
 npm install
 npm run typecheck
-npm run smoke       # 122 项，假宿主 + 真文件
-npm run ui-smoke    # 60 项，真 Chromium + 真后端处理器
+npm run smoke       # 151 项，假宿主 + 真文件
+npm run ui-smoke    # 56 项，真 Chromium + 真后端处理器
 npm run perf        # 扫描耗时实测
 npx @finchtoys/minitools doctor .
 npm run build && npm pack --pack-destination /tmp

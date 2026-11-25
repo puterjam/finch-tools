@@ -2,11 +2,12 @@
  * File layout, record I/O, the metadata index and the trash.
  *
  * Dataview's premise is that the notes ARE the database, so every write here
- * goes through Markdown: `_table.md` holds the schema, each record is its own
- * `<id>.md`, and nothing else is required to read the data back. The index is
- * only a cache — deleting it must never lose information, which is why it
- * lives under the mini tool's own storagePath even when `tablesRoot` points at
- * a user's project directory.
+ * goes through Markdown: each record is its own `<id>.md`, and nothing else is
+ * required to read the data back. Columns come from the data itself — a field
+ * appearing in any record becomes a column — and `_table.md` only carries
+ * overrides (order, label, type, hidden) plus views. The index is only a
+ * cache: deleting it never loses information, which is why it lives under the
+ * mini tool's own storagePath even when `tablesRoot` points at a project.
  */
 
 import { createHash } from 'node:crypto';
@@ -21,17 +22,36 @@ import type { FilterSpec, Row, SortSpec } from './query.js';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-export type ColumnType = 'text' | 'number' | 'bool' | 'date' | 'select' | 'url';
+export type ColumnType = 'text' | 'number' | 'bool' | 'date' | 'url' | 'select' | 'multiselect';
 
-export const COLUMN_TYPES: readonly ColumnType[] = ['text', 'number', 'bool', 'date', 'select', 'url'];
+export const COLUMN_TYPES: readonly ColumnType[] = ['text', 'number', 'bool', 'date', 'url', 'select', 'multiselect'];
 
+/**
+ * A column as written in `_table.md`. `type` is an override: when it is
+ * missing the type is inferred from the values in the records, which is what
+ * "the fields come from the data" means in practice.
+ */
 export interface ColumnDef {
   key: string;
   label?: string;
+  type?: ColumnType;
+  options?: string[];
+  hidden?: boolean;
+}
+
+/** What the UI renders: every column, declared or discovered, fully typed. */
+export interface EffectiveColumn {
+  key: string;
+  label: string;
   type: ColumnType;
   options?: string[];
-  required?: boolean;
+  hidden?: boolean;
+  /** False when the column exists only because records use it. */
+  declared: boolean;
 }
+
+export const TITLE_KEY = 'title';
+export const TITLE_LABEL = '标题';
 
 export interface ViewDef {
   id: string;
@@ -84,6 +104,12 @@ interface CacheFile {
 export const TRASH_DIR = '.trash';
 export const TABLE_FILE = '_table.md';
 const RESERVED_KEYS = new Set(['id', '_table', 'file']);
+/** Timestamps the writer maintains; they are data, but never table columns. */
+const INTERNAL_KEYS = new Set(['created', 'updated']);
+/** Keys that can never become a column. */
+function isColumnKey(key: string): boolean {
+  return !RESERVED_KEYS.has(key) && !INTERNAL_KEYS.has(key);
+}
 
 // ── Paths ──────────────────────────────────────────────────────────────────
 
@@ -157,13 +183,135 @@ export function normalizeColumn(input: unknown): ColumnDef | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
   const key = typeof raw.key === 'string' ? raw.key.trim() : '';
-  if (!key || RESERVED_KEYS.has(key)) return null;
-  const type = COLUMN_TYPES.includes(raw.type as ColumnType) ? (raw.type as ColumnType) : 'text';
-  const column: ColumnDef = { key, type };
+  if (!key || !isColumnKey(key)) return null;
+  const column: ColumnDef = { key };
+  // A missing type means "infer from the data" — it is a real value, not a
+  // fallback, so it must not be written back as `type: text`.
+  if (COLUMN_TYPES.includes(raw.type as ColumnType)) column.type = raw.type as ColumnType;
   if (typeof raw.label === 'string' && raw.label.trim()) column.label = raw.label.trim();
   if (Array.isArray(raw.options)) column.options = raw.options.map((item) => String(item));
-  if (raw.required === true) column.required = true;
+  if (raw.hidden === true) column.hidden = true;
   return column;
+}
+
+export function defaultLabel(key: string): string {
+  return key === TITLE_KEY ? TITLE_LABEL : key;
+}
+
+/**
+ * Type inference for a column that has no declared type.
+ *
+ * Deliberately conservative: only unambiguously typed values count. A record
+ * saying `version: "0.1.2"` is text, and `stars: 12` is a number because it
+ * arrived as one. Once a column exists its type is written into `_table.md`,
+ * so later values never re-open the question (no drift).
+ */
+export function inferColumnType(values: readonly YamlValue[]): ColumnType {
+  const list = values.filter((value) => value !== null && value !== undefined && value !== '');
+  if (list.length === 0) return 'text';
+  if (list.some((value) => Array.isArray(value))) return 'multiselect';
+  if (list.every((value) => typeof value === 'boolean')) return 'bool';
+  if (list.every((value) => typeof value === 'number')) return 'number';
+  if (
+    list.every(
+      (value) =>
+        typeof value === 'string' &&
+        /^\d{4}-\d{2}-\d{2}([ T][\d:.]+)?$/.test(value) &&
+        Number.isFinite(Date.parse(value)),
+    )
+  ) {
+    return 'date';
+  }
+  if (list.every((value) => typeof value === 'string' && /^https?:\/\/\S+$/i.test(value))) return 'url';
+  return 'text';
+}
+
+/**
+ * Every column the UI should show: declared ones first (in their order), then
+ * keys that only exist because a record uses them, in first-seen order.
+ */
+export function resolveColumns(meta: TableMeta, records: Iterable<RecordEntry>): EffectiveColumn[] {
+  const declared = new Map(meta.columns.map((column) => [column.key, column]));
+  const discovered = new Map<string, YamlValue[]>();
+  const order: string[] = [];
+  const sorted = [...records].sort((a, b) => a.mtimeMs - b.mtimeMs || a.id.localeCompare(b.id));
+  for (const record of sorted) {
+    for (const [key, value] of Object.entries(record.fields)) {
+      if (!isColumnKey(key)) continue;
+      if (!discovered.has(key)) {
+        discovered.set(key, []);
+        order.push(key);
+      }
+      (discovered.get(key) as YamlValue[]).push(value);
+    }
+  }
+  const out: EffectiveColumn[] = [];
+  for (const column of meta.columns) {
+    const values = discovered.get(column.key) ?? [];
+    out.push({
+      key: column.key,
+      label: column.label ?? defaultLabel(column.key),
+      type: column.type ?? inferColumnType(values),
+      ...(column.options ? { options: column.options } : {}),
+      ...(column.hidden ? { hidden: true } : {}),
+      declared: true,
+    });
+  }
+  for (const key of order) {
+    if (declared.has(key)) continue;
+    const values = discovered.get(key) ?? [];
+    out.push({ key, label: defaultLabel(key), type: inferColumnType(values), declared: false });
+  }
+  return out;
+}
+
+/** Columns to append when records introduce fields the schema never declared. */
+export function columnsForNewFields(meta: TableMeta, fields: YamlMap): ColumnDef[] {
+  const known = new Set(meta.columns.map((column) => column.key));
+  const added: ColumnDef[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    if (!isColumnKey(key) || known.has(key)) continue;
+    if (value === null || value === undefined) continue;
+    known.add(key);
+    // Infer from the first value and freeze it: writing the type into
+    // `_table.md` is what stops a column from changing shape later.
+    added.push({ key, label: defaultLabel(key), type: inferColumnType([value]) });
+  }
+  return added;
+}
+
+/** Deletes one key from every record's frontmatter, keeping the files. */
+export async function clearFieldValues(root: string, table: string, keys: readonly string[]): Promise<number> {
+  const dir = tableDir(root, table);
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  let touched = 0;
+  for (const name of names) {
+    if (!name.endsWith('.md') || name.startsWith('_') || name.startsWith('.')) continue;
+    const file = join(dir, name);
+    let source: string;
+    try {
+      source = await readFile(file, 'utf-8');
+    } catch {
+      continue;
+    }
+    const parsed = parseFrontmatter(source);
+    let changed = false;
+    for (const key of keys) {
+      if (key in parsed.data) {
+        delete parsed.data[key];
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    await atomicWrite(file, stringifyFrontmatter(parsed.data, parsed.body));
+    touched += 1;
+  }
+  return touched;
 }
 
 export function normalizeView(input: unknown): ViewDef | null {
@@ -234,9 +382,9 @@ export async function writeTable(root: string, meta: TableMeta): Promise<void> {
     columns: meta.columns.map((column) => {
       const out: YamlMap = { key: column.key };
       if (column.label) out.label = column.label;
-      out.type = column.type;
+      if (column.type) out.type = column.type;
       if (column.options?.length) out.options = [...column.options];
-      if (column.required) out.required = true;
+      if (column.hidden) out.hidden = true;
       return out;
     }),
     views: meta.views.map((view) => {
@@ -396,11 +544,10 @@ export class ConflictError extends Error {
 
 function firstTextish(fields: YamlMap | undefined): string | undefined {
   if (!fields) return undefined;
-  for (const key of ['title', 'name', 'label', 'id']) {
+  // Only a title-ish field names a record. Falling back to any string turned
+  // a grid cell like "2026-12-31" into a file name.
+  for (const key of ['title', 'name', 'label']) {
     const value = fields[key];
-    if (typeof value === 'string' && value.trim()) return value;
-  }
-  for (const value of Object.values(fields)) {
     if (typeof value === 'string' && value.trim()) return value;
   }
   return undefined;
@@ -554,7 +701,7 @@ export async function saveCache(storagePath: string, index: IndexState): Promise
  */
 export async function listTables(
   root: string,
-  cache?: Record<string, Record<string, { mtimeMs: number }>>,
+  cache?: Record<string, Record<string, { mtimeMs: number; fields?: YamlMap }>>,
 ): Promise<TableListing[]> {
   const dirs = await listTableDirs(root);
   const out: TableListing[] = [];
@@ -569,8 +716,14 @@ export async function listTables(
       } catch {
         recordCount = 0;
       }
+      const discovered = new Set(meta.columns.map((column) => column.key));
       let updatedAt = 0;
-      for (const entry of Object.values(cache?.[slug] ?? {})) updatedAt = Math.max(updatedAt, entry.mtimeMs);
+      for (const entry of Object.values(cache?.[slug] ?? {})) {
+        updatedAt = Math.max(updatedAt, entry.mtimeMs);
+        for (const key of Object.keys(entry.fields ?? {})) {
+          if (isColumnKey(key)) discovered.add(key);
+        }
+      }
       try {
         updatedAt = Math.max(updatedAt, (await stat(join(dir, TABLE_FILE))).mtimeMs);
       } catch {
@@ -581,7 +734,7 @@ export async function listTables(
         name: meta.name,
         description: meta.description,
         recordCount,
-        columnCount: meta.columns.length,
+        columnCount: discovered.size,
         updatedAt,
       });
     } catch {

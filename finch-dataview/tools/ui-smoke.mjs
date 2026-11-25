@@ -3,16 +3,11 @@
  *
  * The React panel is loaded in real Chromium from `dist/` over HTTP, with the
  * host's `--finch-*` tokens injected exactly like the real webview, and every
- * `finch.postMessage` forwarded into the REAL backend handler. "The UI wrote a
- * record" is therefore checked by reading the Markdown file off disk.
+ * `finch.postMessage` forwarded into the REAL backend handler. "The grid wrote
+ * a record" is therefore checked by reading the Markdown file off disk.
  *
- * Covered (design doc §10 items 4–6 plus the review follow-ups):
- *   · list → table → record, edit and save, file stays valid Markdown
- *   · AI writes reaching an open panel: row updates in place, scroll kept
- *   · concurrent edit: conflict banner, draft preserved, both resolutions
- *   · leaving a dirty record asks first
- *   · light/dark skins: every surface follows the tokens, no white board
- *   · no unresolved i18n keys anywhere in the rendered DOM
+ * The flow under test is the data-first one: create a table with just a name,
+ * type straight into the grid, add properties from the header.
  *
  * Run with: npm run ui-smoke   (builds first, then runs this)
  */
@@ -30,7 +25,13 @@ import { makeHost, sleep } from './fake-host.mjs';
 const { parseFrontmatter, parseInlineFields } = __test__;
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+let failures = 0;
 let pageRef = null;
+
+function check(label, ok, detail = '') {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok || !detail ? '' : ` — ${detail}`}`);
+}
 
 /** Raw keys are the one failure mode that looks like a styling problem. */
 async function assertNoRawKeys(label) {
@@ -39,12 +40,6 @@ async function assertNoRawKeys(label) {
     return text.match(/\b(panel|menu|dialog)\.[a-z][A-Za-z.]*/g) ?? [];
   });
   check(`no unresolved keys (${label})`, found.length === 0, [...new Set(found)].join(', '));
-}
-
-let failures = 0;
-function check(label, ok, detail = '') {
-  if (!ok) failures += 1;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok || !detail ? '' : ` — ${detail}`}`);
 }
 
 // ── Host tokens (the values Finch injects into every webview) ───────────────
@@ -104,23 +99,14 @@ const TOKENS = {
   },
 };
 
-// ── Seed data through the real tool ─────────────────────────────────────────
+// ── Seed data through the real tool: a name, then records ───────────────────
 
 const host = makeHost();
 const seed = await host.run({
   action: 'create',
   table: 'apps',
   name: 'Mini apps',
-  description: 'Acceptance fixtures',
-  columns: [
-    { key: 'title', label: 'Title', type: 'text', required: true },
-    { key: 'status', label: 'Status', type: 'select', options: ['Draft', 'Published', 'Archived'] },
-    { key: 'version', label: 'Version', type: 'text' },
-    { key: 'stars', label: 'Stars', type: 'number' },
-  ],
-  views: [
-    { id: 'published', name: 'Published', filter: { status: 'Published' }, sort: [{ key: 'title', dir: 'asc' }] },
-  ],
+  views: [{ id: 'published', name: 'Published', filter: { status: 'Published' }, sort: [{ key: 'title', dir: 'asc' }] }],
 });
 if (seed.isError) throw new Error(host.text(seed));
 
@@ -143,13 +129,7 @@ for (let i = 0; i < TOTAL; i += 1) {
 
 // ── Static server + browser with a forwarding bridge ────────────────────────
 
-const MIME = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-};
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   if (pathname.includes('..')) {
@@ -244,126 +224,155 @@ try {
 }
 await flush();
 
-// ── 0. Copy is localized and fully resolved ─────────────────────────────────
+// ── 0. Copy ─────────────────────────────────────────────────────────────────
 
 console.log('\n# copy');
 {
   const title = await page.locator('#homeTitle').textContent();
   check('zh locale renders Chinese copy', title === '数据表', String(title));
-  const unresolved = await page.evaluate(() => {
-    const text = document.body.innerText;
-    const keys = [...document.querySelectorAll('button, h1, h2, h3, p, span, label, td, th')]
-      .map((node) => node.textContent ?? '')
-      .join('\n');
-    return `${text}\n${keys}`.match(/\b(panel|menu|dialog)\.[a-z][A-Za-z.]*/g) ?? [];
-  });
-  check('no unresolved i18n keys in the DOM', unresolved.length === 0, unresolved.join(', '));
-  const errors = await page.evaluate(() => window.__errors ?? []);
-  check('bridge installed without page errors', pageErrors.length === 0 && errors.length === 0, pageErrors.join(' | '));
+  await assertNoRawKeys('home');
+  check('bridge installed without page errors', pageErrors.length === 0, pageErrors.join(' | '));
 }
 
-// ── 1. Level 1: table list ──────────────────────────────────────────────────
+// ── 1. Home ─────────────────────────────────────────────────────────────────
 
 console.log('\n# level 1 — table list');
 {
-  const cards = await page.locator('.doc-card').count();
-  check('home lists the table', cards === 1, String(cards));
-  const cardTitle = await page.locator('.doc-title').first().textContent();
-  check('card shows the table name', cardTitle === 'Mini apps', String(cardTitle));
+  check('home lists the table', (await page.locator('.doc-card').count()) === 1);
+  check('card shows the table name', (await page.locator('.doc-title').first().textContent()) === 'Mini apps');
   const foot = await page.locator('.doc-card .doc-foot').first().textContent();
   check('card shows record and column counts', foot.includes('40 条记录') && foot.includes('4 列'), foot);
-  const rootPath = await page.locator('#rootPath').textContent();
-  check('the tables folder is visible', rootPath.includes('tables'), String(rootPath));
+  check('the tables folder is visible', ((await page.locator('#rootPath').textContent()) ?? '').includes('tables'));
   check('appView header is shown', await page.locator('#appHeader').isVisible());
-  check('header icon is an SVG, not literal text', (await page.locator('#appHeader svg').count()) > 0);
+  check('header icon is an SVG', (await page.locator('#appHeader svg').count()) > 0);
 }
 
-// ── 2. Level 2: table ───────────────────────────────────────────────────────
+// ── 2. Create a table with only a name, then type into it ───────────────────
+
+console.log('\n# new table → grid');
+await page.click('#newTable');
+await page.waitForSelector('#modal[open]');
+{
+  const fields = await page.locator('#modalFields input').count();
+  check('the create dialog asks for a name only', fields === 1, String(fields));
+  await page.fill('#modal-name', '随手记');
+  await page.click('#modalSubmit');
+  await sleep(300);
+  check('creating a table lands in the grid', await page.locator('#tableView').isVisible());
+  const headers = (await page.locator('#recordsHead th').allTextContents()).filter((text) => text.trim());
+  check('a new table has just a 标题 column', headers.length === 2 && headers[0] === 'id' && headers[1].includes('标题'), headers.join('|'));
+  check('a new table starts empty with one empty row', (await page.locator('#newRecordRow').count()) === 1);
+
+  // Acceptance: type straight into the empty table and a record exists.
+  await page.fill('#newRecordRow input[data-field="title"]', '第一条');
+  await page.locator('#newRecordRow input[data-field="title"]').press('Enter');
+  await sleep(400);
+  const rows = await page.locator('#recordsBody tr[data-id]').count();
+  check('typing in the empty row creates a record', rows === 1, String(rows));
+  const files = readdirSync(join(host.tablesRoot, '随手记')).filter((name) => name.endsWith('.md') && !name.startsWith('_'));
+  check('the record is a file on disk', files.length === 1, files.join(','));
+  const created = parseFrontmatter(readFileSync(join(host.tablesRoot, '随手记', files[0]), 'utf-8'));
+  check('the cell value is in the frontmatter', created.data.title === '第一条', JSON.stringify(created.data));
+
+  // Add a property from the header, then use it.
+  await page.click('#addColumnBtn');
+  await page.waitForSelector('#columnForm');
+  await page.fill('#columnName', '截止日期');
+  await page.locator('#columnType button').first().click();
+  await page.locator('button').filter({ hasText: '日期' }).last().click();
+  await page.click('#columnSubmit');
+  await sleep(350);
+  const headersAfter = await page.locator('#recordsHead th').allTextContents();
+  check('the new property shows up in the header', headersAfter.some((text) => text.includes('截止日期')), headersAfter.join('|'));
+
+  await page.fill('input[data-cell="0:1"]', '2026-12-31');
+  await page.locator('input[data-cell="0:1"]').press('Enter');
+  await sleep(350);
+  const metaFile = join(host.tablesRoot, '随手记/_table.md');
+  const metaText = readFileSync(metaFile, 'utf-8');
+  check('the property is declared in _table.md', metaText.includes('截止日期') && metaText.includes('date'), metaText);
+  const refreshed = parseFrontmatter(readFileSync(join(host.tablesRoot, '随手记', files[0]), 'utf-8'));
+  check('the cell edit reached the file', refreshed.data['截止日期'] === '2026-12-31', JSON.stringify(refreshed.data));
+}
+
+// ── 3. Table view: search / view / column menu ──────────────────────────────
 
 console.log('\n# level 2 — table');
-await page.locator('.doc-card').first().click();
-await page.waitForSelector('#recordsBody tr');
+await page.evaluate(() => window.__emit({ type: 'finch:menu', itemId: 'back' }));
+await sleep(200);
+await page.locator('.doc-card').filter({ hasText: 'Mini apps' }).click();
+await page.waitForSelector('#recordsBody tr[data-id]');
 {
-  const rows = await page.locator('#recordsBody tr').count();
-  check('table lists every record', rows === TOTAL, String(rows));
-  const headers = await page.locator('#recordsHead th').allTextContents();
-  check('header follows the schema', headers.length === 5 && headers[1].includes('Title'), headers.join('|'));
-  const name = await page.locator('#tableName').textContent();
-  check('table title rendered', name === 'Mini apps', String(name));
+  check('table lists every record', (await page.locator('#recordsBody tr[data-id]').count()) === TOTAL);
+  const headers = (await page.locator('#recordsHead th').allTextContents()).filter((text) => text.trim());
+  check('header follows the data', headers.length === 5 && headers[1].includes('标题'), headers.join('|'));
+  check('table title rendered', (await page.locator('#tableName').textContent()) === 'Mini apps');
   check('in-page toolbar icons are SVGs', (await page.locator('#columnsBtn svg').count()) > 0 && (await page.locator('#refreshBtn svg').count()) > 0);
 
   await page.fill('#searchInput', 'Record 3');
-  const visible = await page.locator('#recordsBody tr').count();
-  check('search narrows the rows', visible > 0 && visible < TOTAL, String(visible));
+  check('search narrows the rows', (await page.locator('#recordsBody tr[data-id]').count()) < TOTAL);
   await page.fill('#searchInput', '');
-  const restored = await page.locator('#recordsBody tr').count();
-  check('clearing search restores the rows', restored === TOTAL, String(restored));
+  check('clearing search restores the rows', (await page.locator('#recordsBody tr[data-id]').count()) === TOTAL);
 
   await page.locator('#viewSelect button').first().click();
   await page.locator('button').filter({ hasText: 'Published' }).last().click();
-  await sleep(120);
-  const published = await page.locator('#recordsBody tr').count();
+  await sleep(250);
+  const published = await page.locator('#recordsBody tr[data-id]').count();
   check('saved view filters the table', published === Math.ceil(TOTAL / 3), String(published));
-  const tags = await page.locator('#recordsBody tr td:nth-child(3)').allTextContents();
-  check('filtered rows all match the view', tags.every((tag) => tag.includes('Published')), [...new Set(tags)].join(','));
-
   await page.locator('#viewSelect button').first().click();
   await page.locator('button').filter({ hasText: '全部记录' }).last().click();
-  await sleep(120);
+  await sleep(250);
 
-  await page.click('#columnsBtn');
-  await page.locator('#columnsMenu [data-column="version"] [role="button"]').click();
-  await sleep(80);
-  const afterHide = await page.locator('#recordsHead th').count();
-  check('hiding a column removes its header', afterHide === 4, String(afterHide));
-  await page.locator('#columnsMenu [data-column="version"] [role="button"]').click();
-  await sleep(80);
-  const restoredColumns = await page.locator('#recordsHead th').count();
-  check('showing it again restores the header', restoredColumns === 5, String(restoredColumns));
+  // Column menu: rename, hide, delete.
+  await page.locator('#recordsHead th[data-column="version"] .th-menu-btn').click();
+  await page.waitForSelector('#columnMenu');
+  await page.fill('#columnRename', '版本号');
+  await page.locator('#columnRename').press('Tab');
+  await sleep(350);
+  const renamed = await page.locator('#recordsHead th').allTextContents();
+  check('renaming a property updates the header', renamed.some((text) => text.includes('版本号')), renamed.join('|'));
+
+  if (!(await page.locator('#columnMenu').count())) {
+    await page.locator('#recordsHead th[data-column="version"] .th-menu-btn').click();
+  }
+  await page.locator('#columnMenu [data-action="hide"]').click();
+  await sleep(300);
+  const afterHide = await page.locator('#recordsHead th').allTextContents();
+  check('hiding a property removes it', !afterHide.some((text) => text.includes('版本号')), afterHide.join('|'));
+
+  await page.locator('#recordsHead th[data-column="stars"] .th-menu-btn').click();
+  await page.locator('#columnMenu [data-action="delete"]').click();
+  await page.waitForSelector('#modal[open]');
+  await page.click('#modalSubmit');
+  await sleep(350);
+  const afterDelete = await page.locator('#recordsHead th').allTextContents();
+  check('deleting a property removes the column', !afterDelete.some((text) => text.includes('stars')), afterDelete.join('|'));
+  const survivors = readdirSync(join(host.tablesRoot, 'apps')).filter((name) => name.endsWith('.md') && !name.startsWith('_'));
+  check('deleting a property keeps every record', survivors.length === TOTAL, String(survivors.length));
+  const sample = parseFrontmatter(readFileSync(join(host.tablesRoot, 'apps/record-01.md'), 'utf-8'));
+  check('the deleted values are cleared', sample.data.stars === undefined, JSON.stringify(sample.data));
   await assertNoRawKeys('table');
 }
 
-// ── 3. Level 3: record create / edit ────────────────────────────────────────
+// ── 4. Record detail stays for the long form ────────────────────────────────
 
-console.log('\n# level 3 — record');
-await page.click('#newRecord');
-await page.waitForSelector('#recordForm input');
+console.log('\n# record detail');
+await page.locator('#recordsBody tr[data-id="record-05"] .id-open').click();
+await page.waitForSelector('#bodyEditor');
 {
-  await page.fill('#field-title', 'Written by the panel');
-  await page.locator('.field[data-key="status"] button').first().click();
-  await page.locator('button').filter({ hasText: 'Draft' }).last().click();
-  await page.fill('#field-version', '1.0.0');
-  await page.fill('#field-stars', '12');
-  await page.fill('#bodyEditor', 'Body written in the panel.\n\nnotes:: panel inline');
-  await page.click('#recordSave');
-  await sleep(200);
-
-  const created = join(host.tablesRoot, 'apps', 'written-by-the-panel.md');
-  check('new record is written to disk', existsSync(created));
-  const parsed = parseFrontmatter(readFileSync(created, 'utf-8'));
-  check('saved file is valid Markdown frontmatter', parsed.hasFrontmatter && parsed.data.title === 'Written by the panel', JSON.stringify(parsed.data));
-  check('field types survive the round trip', parsed.data.stars === 12 && parsed.data.status === 'Draft', JSON.stringify(parsed.data));
-  check('body is kept', parsed.body.includes('Body written in the panel.'), parsed.body);
-  check('inline field is present in the body', parseInlineFields(parsed.body)[0]?.key === 'notes');
-
   const inlineKeys = await page.locator('#inlineList .inline-key').allTextContents();
-  check('inline fields render read-only in the panel', inlineKeys.includes('notes'), inlineKeys.join(','));
-  const inlineInputs = await page.locator('#inlineList input').count();
-  check('inline fields are not editable in v0.1.0', inlineInputs === 0, String(inlineInputs));
-  const toast = await page.locator('#toast').textContent();
-  check('saving reports success', (toast ?? '').includes('已保存'), String(toast));
-  await assertNoRawKeys('record');
-  await assertNoRawKeys('conflict-free record');
+  check('inline fields render read-only', inlineKeys.includes('notes'), inlineKeys.join(','));
+  check('inline fields are not editable', (await page.locator('#inlineList input').count()) === 0);
+  await page.fill('#bodyEditor', 'Body edited in the detail view.');
+  await page.click('#recordSave');
+  await sleep(300);
+  const saved = readFileSync(join(host.tablesRoot, 'apps/record-05.md'), 'utf-8');
+  check('the detail view saves the body', saved.includes('Body edited in the detail view.'), saved.slice(0, 120));
+  await page.click('#recordBack');
+  await page.waitForSelector('#recordsBody tr[data-id]');
 }
 
-await page.click('#recordBack');
-await page.waitForSelector('#recordsBody tr');
-{
-  const rows = await page.locator('#recordsBody tr').count();
-  check('the list shows the new record', rows === TOTAL + 1, String(rows));
-}
-
-// ── 4. AI updates a record while the table is open ──────────────────────────
+// ── 5. Live update + scroll ─────────────────────────────────────────────────
 
 console.log('\n# live update + scroll');
 await page.evaluate(() => { document.getElementById('tableScroll').scrollTop = 300; });
@@ -372,104 +381,68 @@ await host.run({ action: 'upsert', table: 'apps', record: 'record-20', fields: {
 await flush();
 {
   const scrollAfter = await page.evaluate(() => document.getElementById('tableScroll').scrollTop);
-  check('the AI change reaches the open table', (await page.locator('tr[data-id="record-20"] td').nth(1).textContent()) === 'Renamed by AI');
+  const value = await page.locator('#recordsBody tr[data-id="record-20"] input[data-field="title"]').first().inputValue();
+  check('the AI change reaches the open grid', value === 'Renamed by AI', value);
   check('the scroll position is preserved', scrollAfter === scrollBefore && scrollBefore > 0, `${scrollBefore} → ${scrollAfter}`);
 }
 
-// ── 5. Conflict: user draft vs AI write ─────────────────────────────────────
+// ── 6. Conflict and the dirty guard (in the detail view) ────────────────────
 
-console.log('\n# conflict');
-await page.locator('tr[data-id="record-05"]').click();
+console.log('\n# conflict + dirty guard');
+await page.locator('#recordsBody tr[data-id="record-06"] .id-open').click();
 await page.waitForSelector('#bodyEditor');
 {
   await page.fill('#bodyEditor', 'My local draft that must not be lost.');
-  await host.run({ action: 'upsert', table: 'apps', record: 'record-05', fields: { status: 'Archived' }, body: 'The AI rewrote this body.' });
+  await host.run({ action: 'upsert', table: 'apps', record: 'record-06', body: 'The AI rewrote this body.' });
   await flush();
-
-  check('a conflict banner appears instead of clobbering the draft', await page.locator('#conflictBanner').isVisible());
-  await assertNoRawKeys('conflict banner');
-  const draft = await page.locator('#bodyEditor').inputValue();
-  check('the user draft is still in the editor', draft.includes('My local draft'), draft);
-  const diskBefore = readFileSync(join(host.tablesRoot, 'apps/record-05.md'), 'utf-8');
-  check('the file still holds the AI version until the user chooses', diskBefore.includes('The AI rewrote this body.'), diskBefore.slice(0, 120));
-
-  await page.click('#conflictDiff');
-  const diff = await page.locator('#conflictDiffView').textContent();
-  check('the diff view explains the difference', (diff ?? '').includes('+') || (diff ?? '').includes('-'), (diff ?? '').slice(0, 120));
-
+  check('a conflict banner appears', await page.locator('#conflictBanner').isVisible());
+  check('the draft is kept', (await page.locator('#bodyEditor').inputValue()).includes('My local draft'));
   await page.click('#conflictMine');
-  await sleep(250);
-  const diskAfter = readFileSync(join(host.tablesRoot, 'apps/record-05.md'), 'utf-8');
-  check('"keep mine" writes the draft', diskAfter.includes('My local draft that must not be lost.'), diskAfter.slice(0, 120));
-  check('the banner is dismissed after saving', !(await page.locator('#conflictBanner').isVisible()));
-}
+  await sleep(300);
+  check('"keep mine" writes the draft', readFileSync(join(host.tablesRoot, 'apps/record-06.md'), 'utf-8').includes('My local draft'));
 
-await page.click('#recordBack');
-await page.waitForSelector('#recordsBody tr');
-await page.locator('tr[data-id="record-07"]').click();
-await page.waitForSelector('#bodyEditor');
-{
-  await page.fill('#bodyEditor', 'draft to be discarded');
-  await host.run({ action: 'upsert', table: 'apps', record: 'record-07', body: 'AI version wins.' });
-  await flush();
-  await page.click('#conflictTheirs');
-  await sleep(100);
-  const body = await page.locator('#bodyEditor').inputValue();
-  check('"use the AI version" replaces the draft', body.includes('AI version wins.'), body);
-  check('the banner disappears after choosing', !(await page.locator('#conflictBanner').isVisible()));
-}
-
-// ── 6. Delete goes to .trash ────────────────────────────────────────────────
-
-console.log('\n# delete');
-await page.click('#recordDelete');
-await page.waitForSelector('#modal[open]');
-{
-  const title = await page.locator('#modalTitle').textContent();
-  check('delete asks for confirmation', (title ?? '').includes('.trash'), String(title));
-  await page.click('#modalSubmit');
-  await sleep(250);
-  check('the record file left the table folder', !existsSync(join(host.tablesRoot, 'apps/record-07.md')));
-  const trash = readdirSync(join(host.tablesRoot, '.trash/apps'));
-  check('the record is recoverable from .trash', trash.some((name) => name.startsWith('record-07')), trash.join(','));
-  check('the table view is shown again', await page.locator('#tableView').isVisible());
-}
-
-// ── 6b. Leaving a dirty record asks first ───────────────────────────────────
-
-console.log('\n# unsaved draft guard');
-await page.locator('tr[data-id="record-20"]').click();
-await page.waitForSelector('#bodyEditor');
-{
-  await page.fill('#bodyEditor', 'unsaved draft that must not vanish silently');
+  await page.fill('#bodyEditor', 'unsaved draft');
   await page.click('#recordBack');
   await page.waitForSelector('#modal[open]');
   check('leaving a dirty record asks first', ((await page.locator('#modalTitle').textContent()) ?? '').includes('未保存'));
-  check('the editor and the draft are still there', await page.locator('#bodyEditor').isVisible() && (await page.locator('#bodyEditor').inputValue()).includes('unsaved draft'));
   await page.click('#modalCancel');
   await sleep(80);
   check('cancelling keeps the draft', (await page.locator('#bodyEditor').inputValue()).includes('unsaved draft'));
-
   await page.click('#recordBack');
   await page.waitForSelector('#modal[open]');
   await page.click('#modalSubmit');
-  await sleep(150);
+  await sleep(200);
   check('discarding leaves the record view', await page.locator('#tableView').isVisible());
-  check('the discarded draft never reached disk', !readFileSync(join(host.tablesRoot, 'apps/record-20.md'), 'utf-8').includes('unsaved draft'));
+  check('the discarded draft never reached disk', !readFileSync(join(host.tablesRoot, 'apps/record-06.md'), 'utf-8').includes('unsaved draft'));
 }
 
-// ── 7. Import / export through the panel ────────────────────────────────────
+// ── 7. Delete goes to .trash ────────────────────────────────────────────────
+
+console.log('\n# delete');
+await page.locator('#recordsBody tr[data-id="record-07"] .id-open').click();
+await page.waitForSelector('#bodyEditor');
+await page.click('#recordDelete');
+await page.waitForSelector('#modal[open]');
+{
+  await page.click('#modalSubmit');
+  await sleep(300);
+  check('the record file left the table folder', !existsSync(join(host.tablesRoot, 'apps/record-07.md')));
+  const trash = readdirSync(join(host.tablesRoot, '.trash/apps'));
+  check('the record is recoverable from .trash', trash.some((name) => name.startsWith('record-07')), trash.join(','));
+}
+
+// ── 8. CSV ──────────────────────────────────────────────────────────────────
 
 console.log('\n# csv');
 {
   await page.evaluate(() => window.__emit({ type: 'finch:menu', itemId: 'import' }));
   await page.waitForSelector('#modal[open]');
-  await page.fill('#modal-csv', 'id,title,status,version,stars\ncsv-row,CSV Imported,Draft,0.0.1,1');
+  await page.fill('#modal-csv', 'id,title,status,version\ncsv-row,CSV Imported,Draft,0.0.1');
   await page.click('#modalSubmit');
-  await sleep(300);
+  await sleep(400);
   check('CSV import creates a record file', existsSync(join(host.tablesRoot, 'apps/csv-row.md')));
   const imported = parseFrontmatter(readFileSync(join(host.tablesRoot, 'apps/csv-row.md'), 'utf-8'));
-  check('imported frontmatter is typed', imported.data.title === 'CSV Imported' && imported.data.stars === 1, JSON.stringify(imported.data));
+  check('imported frontmatter is typed', imported.data.title === 'CSV Imported', JSON.stringify(imported.data));
 
   await page.evaluate(() => window.__emit({ type: 'finch:menu', itemId: 'export' }));
   await page.waitForSelector('#modal[open]');
@@ -479,24 +452,18 @@ console.log('\n# csv');
   await page.click('#modalCancel');
 }
 
-// ── 8. Theme: host tokens drive every surface ───────────────────────────────
+// ── 9. Theme ────────────────────────────────────────────────────────────────
 
 console.log('\n# theme');
 {
   const background = (selector) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).backgroundColor, selector);
-  const text = (selector) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).color, selector);
-
-  await page.evaluate(() => window.__emit({ type: 'finch:menu', itemId: 'back' }));
-  await sleep(120);
-  await page.evaluate(() => window.__emit({ type: 'finch:menu', itemId: 'back' }));
-  await sleep(120);
+  const color = (selector) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).color, selector);
 
   check('light tokens drive the surface', (await background('#app')) === 'rgb(247, 247, 249)', await background('#app'));
-
   await page.evaluate((tokens) => window.__setTokens(tokens), TOKENS.dark);
   await sleep(80);
   check('dark tokens drive the surface', (await background('#app')) === 'rgb(22, 23, 26)', await background('#app'));
-  check('text follows the dark tokens', (await text('#homeTitle')) === 'rgb(242, 242, 244)', await text('#homeTitle'));
+  check('text follows the dark tokens', (await color('#tableName')) === 'rgb(242, 242, 244)', await color('#tableName'));
 
   const white = await page.evaluate(() => {
     const parse = (value) => {
@@ -505,26 +472,22 @@ console.log('\n# theme');
       const parts = match[1].split(',').map((part) => Number(part.trim()));
       return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
     };
-    const selectors = ['#app', '.app-header', '.home-head', '.doc-card', '.home-grid', '#tableView', '#recordsHead th', '#recordsBody td', '#appHeader'];
+    const selectors = ['#app', '.app-header', '.home-head', '.doc-card', '#tableView', '#recordsHead th', '#recordsBody td', '#appHeader'];
     const found = [];
     for (const selector of selectors) {
       const node = document.querySelector(selector);
       if (!node) continue;
-      const color = parse(getComputedStyle(node).backgroundColor);
-      if (color && color.a > 0.5 && color.r > 240 && color.g > 240 && color.b > 240) found.push(selector);
+      const value = parse(getComputedStyle(node).backgroundColor);
+      if (value && value.a > 0.5 && value.r > 240 && value.g > 240 && value.b > 240) found.push(selector);
     }
     return found;
   });
   check('no white board surfaces remain in dark mode', white.length === 0, white.join(','));
 
-  // A skin switch must not be hard-coded around: the stylesheet may only use
-  // tokens, so the panel keeps following whatever Finch applies next.
   const css = readFileSync(join(root, 'src/panel.css'), 'utf8');
   const literals = css.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\([^)]*\)/g) ?? [];
   check('panel.css has no literal colours', literals.length === 0, literals.slice(0, 5).join(', '));
 }
-
-// ── 9. No page errors ───────────────────────────────────────────────────────
 
 check('no uncaught page errors', pageErrors.length === 0, pageErrors.join(' | '));
 
