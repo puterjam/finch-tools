@@ -89,7 +89,7 @@ updated: 2026-11-25
 
 ### ④ UI 侧：列表 → 详情 → 记录三级可看可改；落盘是合法 md
 
-`tools/ui-smoke.mjs`：真实 Chromium 加载 `dist/panel.html`，页面每个 `postMessage` 都转发进**真实后端处理器**（同一个 `handlePanelMessage`），因此「页面写了记录」是靠读磁盘文件验证的，不是靠桩。52 项全过，覆盖：
+`tools/ui-smoke.mjs`：真实 Chromium 加载 `dist/panel.html`，页面每个 `postMessage` 都转发进**真实后端处理器**（同一个 `handlePanelMessage`），因此「页面写了记录」是靠读磁盘文件验证的，不是靠桩。60 项全过，覆盖：
 
 - 列表卡片（表名、记录数、列数）、目录路径、appView 头部；
 - 表格页：40 条记录、表头跟随 schema、搜索过滤、已存视图过滤（只留 Published）、列显隐；
@@ -117,7 +117,7 @@ updated: 2026-11-25
 
 ### ⑦ 时序类逻辑先写假宿主冒烟证明
 
-`tools/smoke.mjs`（108 项全过，零 token，真文件在临时目录）：
+`tools/smoke.mjs`（122 项全过，零 token，真文件在临时目录）：
 
 - **frontmatter**：块/流两种序列与映射、行内映射、注释、引号、`0.1.2` 保持字符串、`true`/`42` 不被误转类型；解析→写回→再解析完全一致，正文与未知字段不丢。
 - **索引失效**：首次扫描 `parsed=N`；同一份缓存再扫 `parsed=0 / reused=N`；外部改一个文件后只剩 1 个重新解析，且新值可见；缓存写在 `storagePath/index-cache.json`，`tablesRoot` 里没有缓存文件。
@@ -126,6 +126,46 @@ updated: 2026-11-25
 - **CRUD**：create/schema/view_save/upsert(`null` 删字段、`fill` 只补空)/get/query(9 个操作符、排序空值沉底、分组、投影)/export_csv/import_csv/scan 全覆盖；未知操作符直接报错而不是静默全匹配。
 - **路径安全**：`table="../etc"` 被拒（`Invalid table id`）。
 - **tablesRoot**：`setTablesRoot` 生效并隔离；不存在的目录被拒；`ctx.settings.tablesRoot` 在 storage 为空时作为兜底。
+
+---
+
+## 1b. 装到真机后的复核修复（2026-11-25 第二轮）
+
+舜子装完 tarball 后发现的问题，逐条修好并补了回归。
+
+### 图标渲染成文字「table」
+
+`table` 不在 Finch 内置图标表里，而「不在内置表、又没有 `lucide:` / `ext:` / `model:` 前缀」的字符串会被当成纯文本渲染。三处声明全改成 `lucide:table`；工具栏那 6 个（`arrow-left` / `plus` / `file-plus-2` / `upload` / `download` / `refresh-cw`）同样不在内置表里，一并加前缀。smoke 现在会遍历 manifest 里所有 `icon` 字段：不在内置白名单里又没前缀的直接失败，并单独断言 `table` 这个词不再出现。
+
+### 面板文案显示原始 key
+
+根因确认：`ctx.i18n` 只解析 manifest 声明出来的字段（name/description/systemPrompt/appView/appPanel/settingsMenu），自定义的 `panel.*` key 在真机上取不到值，`t()` 原样返回 key。假宿主以前 `has()` 恒为 false，所以只跑过英文兜底这条永远成功的路径。
+
+- 文案改成**随包目录** `src/strings.ts`（en/zh 两份，后端菜单弹窗和面板共用），面板按 init 里的 `locale` 选，后端按 `ctx.i18n.locale` 选；
+- `i18n/*.json` 只留 manifest 覆盖字段，不再放自定义 key；
+- 假宿主的 i18n 改成真机语义：`has()` 只对 catalog 里真实存在的 key 返回 true，`t()` 不认识就返回 key。smoke 用它钉住「`panel.record.save` 在 ctx.i18n 里查不到」这件事；
+- ui-smoke 在首页、表格页、记录页、冲突条四处断言「DOM 里没有任何 `panel.*` / `menu.*` / `dialog.*` 原始 key」。
+
+### `appView.description` / `appPanel.title` 写成扁平点号
+
+复查过仓库和安装目录里的两份 i18n 文件：manifest 覆盖本来就是嵌套写法（`{"appView":{"description":…}}`），没有点号键。为了不再靠肉眼，补了两条守卫：i18n 文件里出现任何带 `.` 的顶层 key 直接失败；`appView`/`appPanel` 覆盖必须是对象。
+
+### 配色迁到 `@finchtoys/ui`
+
+面板整体改写成 React（`src/panel.tsx`），控件全部来自 `@finchtoys/ui@0.1.4`：Button / Input / TextArea / InlineSelect / CheckBox / Badge / Empty，弹窗仍是原生 `<dialog>`（需要 `open` 语义）但内部控件是库组件。React、ReactDOM、lucide-react 在构建期打成一个包，页面里只有一份 React。
+
+`panel.css` 现在只剩布局，**一个颜色字面量都没有**（ui-smoke 直接读文件断言 `#hex` 和 `rgb()` 均为 0 处），全部走 `--finch-*` token；ui.css 由库预编译，同样只读 token。深色下逐一检查 `#app`、header、卡片、表格头/单元、控件背景，没有任何不透明近白面板。
+
+**一个必须记下的库问题**：`@finchtoys/ui@0.1.4` 的 `DropdownSelect` 触发按钮没有绑定 `onClick`（隔离页面里也点不开），所以视图切换和 select 字段改用同库的 `InlineSelect`——它有 handler，展开/选择都正常。等库修了再换回来。
+
+### upsert 入参校验
+
+- `record` 不是字符串（传对象、数字、空串）→ 直接报错，并说明「要么省略由 title 推导，要么传字符串 id」；
+- `fields` 不是对象（数组、null）→ 报错；
+- `fields` 全空且没有 `body` → 报错，不落任何文件；
+- 面板侧 `createRecord` 同样拦空记录。
+
+smoke 断言：三条非法调用全部报错、表目录文件数不变、不再出现 `record.md` / `record-2.md` 这类垃圾记录，同时「只传 body」仍然合法。
 
 ---
 
@@ -178,8 +218,8 @@ updated: 2026-11-25
 cd finch-dataview
 npm install
 npm run typecheck
-npm run smoke       # 108 项，假宿主 + 真文件
-npm run ui-smoke    # 52 项，真 Chromium + 真后端处理器
+npm run smoke       # 122 项，假宿主 + 真文件
+npm run ui-smoke    # 60 项，真 Chromium + 真后端处理器
 npm run perf        # 扫描耗时实测
 npx @finchtoys/minitools doctor .
 npm run build && npm pack --pack-destination /tmp

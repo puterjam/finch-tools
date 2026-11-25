@@ -275,6 +275,24 @@ async function main() {
     check('unknown view errors with the available ids', unknownView.isError && host.text(unknownView).includes('drafts'), host.text(unknownView));
   }
 
+  // ── 5b. input validation: no silent junk records ────────────────────────
+  console.log('\n# input validation');
+  {
+    const before = readdirSync(join(host.storagePath, 'tables/apps')).filter((name) => name.endsWith('.md')).length;
+    const objectRecord = await host.run({ action: 'upsert', table: 'apps', record: { id: 'x' }, fields: { title: 'Nope' } });
+    check('a non-string record id is rejected', objectRecord.isError && host.text(objectRecord).includes('"record"'), host.text(objectRecord));
+    const emptyFields = await host.run({ action: 'upsert', table: 'apps', fields: {} });
+    check('empty fields are rejected', emptyFields.isError && host.text(emptyFields).includes('at least one field'), host.text(emptyFields));
+    const arrayFields = await host.run({ action: 'upsert', table: 'apps', fields: ['title'] });
+    check('array fields are rejected', arrayFields.isError && host.text(arrayFields).includes('"fields"'), host.text(arrayFields));
+    const after = readdirSync(join(host.storagePath, 'tables/apps')).filter((name) => name.endsWith('.md')).length;
+    eq('rejected writes created no files', after, before);
+    check('no "record.md"/"record-2.md" junk was produced', !existsSync(join(host.storagePath, 'tables/apps/record.md')));
+    const bodyOnly = await host.run({ action: 'upsert', table: 'apps', record: 'body-only', body: 'just prose' });
+    check('a body-only upsert is still allowed', !bodyOnly.isError && existsSync(join(host.storagePath, 'tables/apps/body-only.md')), host.text(bodyOnly));
+    await host.run({ action: 'delete', table: 'apps', record: 'body-only' });
+  }
+
   // ── 6. External edits + index invalidation ──────────────────────────────
   console.log('\n# index & external edits');
   {
@@ -321,7 +339,7 @@ async function main() {
     const panel = host.openPanel('session');
     const init = await panel.waitFor('init');
     check('panel receives an init payload on open', Boolean(init && Array.isArray(init.tables)), JSON.stringify(init && Object.keys(init)));
-    check('init carries the resolved strings', init && init.strings['panel.home.title'] === 'Data Tables', String(init && init.strings['panel.home.title']));
+    check('init carries the locale, not a string table', init && init.env && typeof init.env.locale === 'string' && init.strings === undefined, JSON.stringify(init && init.env));
 
     const tablePayload = await panel.send({ type: 'requestTable', table: 'apps', requestId: 'q1' });
     check('requestTable answers with records', tablePayload.ok && tablePayload.data.records.length >= 5, JSON.stringify(tablePayload).slice(0, 160));
@@ -405,32 +423,72 @@ async function main() {
     eq('inline parse of empty body', parseInlineFields(''), []);
   }
 
-  // ── 11. i18n completeness ───────────────────────────────────────────────
-  // Both i18n mistakes are silent at runtime: a missing key falls back to
-  // English, and a manifest override written in the wrong shape is ignored.
-  console.log('\n# i18n');
+  // ── 11. copy, icons and manifest shape ──────────────────────────────────
+  console.log('\n# i18n, icons and manifest');
   {
     const root = join(dirname(fileURLToPath(import.meta.url)), '..');
     const zh = JSON.parse(readFileSync(join(root, 'i18n/zh-CN.json'), 'utf8'));
     const en = JSON.parse(readFileSync(join(root, 'i18n/en-US.json'), 'utf8'));
-    const flat = (value, prefix = '') =>
-      Object.entries(value).flatMap(([key, entry]) =>
-        entry && typeof entry === 'object' && !Array.isArray(entry)
-          ? flat(entry, prefix ? `${prefix}.${key}` : key)
-          : [prefix ? `${prefix}.${key}` : key],
-      );
-    const zhKeys = flat(zh).sort();
-    const enKeys = flat(en).sort();
-    eq('zh and en expose the same keys', zhKeys, enKeys);
 
-    const panelJs = readFileSync(join(root, 'src/panel.js'), 'utf8');
-    const panelHtml = readFileSync(join(root, 'src/panel.html'), 'utf8');
+    // The host only reads manifest-shaped overrides from these files.
+    const manifestKeys = ['name', 'description', 'systemPrompt', 'appView', 'appPanel', 'settingsMenu'];
+    const extraZh = Object.keys(zh).filter((key) => !manifestKeys.includes(key));
+    const extraEn = Object.keys(en).filter((key) => !manifestKeys.includes(key));
+    check('i18n files hold manifest overrides only', extraZh.length === 0 && extraEn.length === 0, [...extraZh, ...extraEn].join(', '));
+    check('no flat dotted manifest keys', !Object.keys(zh).some((key) => key.includes('.')) && !Object.keys(en).some((key) => key.includes('.')));
+    check('manifest overrides are nested objects', typeof zh.appView?.description === 'string' && typeof zh.appPanel?.title === 'string');
+    eq('zh and en declare the same manifest overrides', Object.keys(zh).sort(), Object.keys(en).sort());
+
+    // Runtime copy lives in src/strings.ts and travels with the bundle.
+    const strings = readFileSync(join(root, 'src/strings.ts'), 'utf8');
+    const catalogKeys = (block) => new Set([...block.matchAll(/^ {2}"([^"]+)":/gm)].map((match) => match[1]));
+    const enBlock = strings.slice(strings.indexOf('const EN'), strings.indexOf('const ZH'));
+    const zhBlock = strings.slice(strings.indexOf('const ZH'), strings.indexOf('const CATALOGS'));
+    const enKeys = catalogKeys(enBlock);
+    const zhKeys = catalogKeys(zhBlock);
+    eq('bundled en/zh catalogs have the same keys', [...enKeys].sort(), [...zhKeys].sort());
+
     const used = new Set();
-    for (const match of panelJs.matchAll(/t\('([^']+)'/g)) if (match[1].startsWith('panel.')) used.add(match[1]);
-    for (const match of panelHtml.matchAll(/data-i18n(?:-tooltip)?="([^"]+)"/g)) used.add(match[1]);
-    const missing = [...used].filter((key) => !(key in zh) || !(key in en));
-    check('every string the page asks for exists in both languages', missing.length === 0, missing.join(', '));
-    check('manifest overrides use the nested shape', typeof zh.appView?.description === 'string' && typeof zh.appPanel?.toolbar?.back?.tooltip === 'string');
+    for (const file of ['src/panel.tsx', 'src/index.ts']) {
+      const source = readFileSync(join(root, file), 'utf8');
+      for (const match of source.matchAll(/'((?:panel|menu|dialog)\.[A-Za-z.]+)'/g)) used.add(match[1]);
+    }
+    const missing = [...used].filter((key) => !enKeys.has(key) || !zhKeys.has(key));
+    check('every key the code asks for exists in both catalogs', missing.length === 0, missing.join(', '));
+
+    // The real host returns the key itself for custom keys; the fake host models
+    // that, and the backend must not depend on ctx.i18n for its own copy.
+    check('custom keys do not resolve through ctx.i18n', host.ctx.i18n.has('panel.record.save') === false);
+    const menu = await host.settingsMenu.getMenu({ surface: 'toolcase' });
+    check('settings menu is localized from the bundled catalog', menu[0].label === '表格目录', menu.map((item) => item.label).join(' | '));
+
+    // Icons: a bare id must be in Finch's built-in list, otherwise it renders as text.
+    const BUILTIN = new Set([
+      'folder', 'hash', 'bot', 'check', 'clipboard', 'clipboard-check', 'clipboard-list', 'file', 'file-text',
+      'filter', 'git-branch', 'git-commit-horizontal', 'github', 'list', 'log-in', 'message-circle', 'puzzle',
+      'settings', 'sparkles', 'star', 'timer', 'toggle-left', 'toggle-right', 'wand-sparkles', 'zap', 'zoom-in',
+      'zoom-out', 'bird', 'book', 'bookmark', 'braces', 'briefcase-business', 'calendar', 'camera',
+      'circle-dollar-sign', 'cloud', 'coffee', 'dumbbell', 'gamepad-2', 'gift', 'globe', 'graduation-cap',
+      'heart', 'house', 'lightbulb', 'mic', 'music', 'newspaper', 'notebook-pen', 'palette', 'plane', 'rocket',
+      'scroll-text', 'shield', 'shopping-cart', 'smile', 'sprout', 'square-terminal', 'store', 'users',
+      'utensils', 'wallet',
+    ]);
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    const refs = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'icon' && typeof value === 'string') refs.push(value);
+        else if (value && typeof value === 'object') walk(value);
+      }
+    };
+    walk(pkg.finch.contributes);
+    const badIcons = refs.filter((ref) => !/^(lucide|ext|model):/.test(ref) && !BUILTIN.has(ref));
+    check('every manifest icon is built-in or prefixed', badIcons.length === 0, badIcons.join(', '));
+    check('the table icon is explicitly lucide-prefixed', refs.every((ref) => ref !== 'table'));
+
+    // Callers kept healthy: the fake host's i18n must behave like the real one.
+    check('fake host returns the key for an unknown key', host.ctx.i18n.t('panel.record.save') === 'panel.record.save');
   }
 
   host.cleanup();

@@ -16,6 +16,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { parseCsv, readCsvTable, stringifyCsv } from './csv.js';
+import { translator } from './strings.js';
 import { parseFrontmatter, stringifyFrontmatter, type YamlMap, type YamlValue } from './frontmatter.js';
 import { parseInlineFields } from './inline-fields.js';
 import { applyQuery, QueryError, type FilterSpec, type Row, type SortSpec } from './query.js';
@@ -68,12 +69,15 @@ const state: RuntimeState = { index: null, cacheTables: null, cacheRoot: null };
 const KEY_TABLES_ROOT = 'tablesRoot';
 const MAX_QUERY_ROWS = 500;
 
-function tr(ctx: finch.MiniToolContext, key: string, fallback: string, vars?: Record<string, string>): string {
-  try {
-    return ctx.i18n.has(key) ? ctx.i18n.t(key, vars) : fallback;
-  } catch {
-    return fallback;
-  }
+/**
+ * UI copy for host-rendered surfaces (settings menu, modal dialogs, toasts).
+ * Read from the bundled catalog, not `ctx.i18n`: that surface only resolves
+ * fields the manifest declares, so a custom key silently comes back as the
+ * key itself.
+ */
+function tr(ctx: finch.MiniToolContext, key: string, fallback: string, vars?: Record<string, string | number>): string {
+  const message = translator(ctx.i18n.locale)(key, vars);
+  return message === key ? fallback : message;
 }
 
 // ── Tables root & index ───────────────────────────────────────────────────
@@ -211,77 +215,6 @@ function panelEnv(ctx: finch.MiniToolContext, panel: finch.AppPanel): PanelEnv {
   };
 }
 
-/** Panel copy. The page has no i18n runtime of its own, so the backend sends
- * a resolved string table with every payload — same approach finch-delivery
- * uses for its panel. */
-const PANEL_KEYS: Record<string, string> = {
-  'panel.appTitle': 'Data Tables',
-  'panel.home.title': 'Data Tables',
-  'panel.back': 'Back',
-  'panel.home.tagline': 'Every record is a Markdown file. Edit here or ask the AI — both write the same notes.',
-  'panel.home.newTable': 'New table',
-  'panel.home.emptyTitle': 'No tables yet',
-  'panel.home.emptyBody': 'Create a table to start turning notes into records.',
-  'panel.home.root': 'Folder',
-  'panel.home.changeRoot': 'Change folder',
-  'panel.home.records': '{count} records',
-  'panel.home.columns': '{count} columns',
-  'panel.home.updated': 'Updated {date}',
-  'panel.table.newRecord': 'New record',
-  'panel.table.view': 'View',
-  'panel.table.allRecords': 'All records',
-  'panel.table.search': 'Filter records…',
-  'panel.table.columns': 'Columns',
-  'panel.table.empty': 'No records yet. Add the first one.',
-  'panel.table.emptyFiltered': 'No record matches this view.',
-  'panel.record.newTitle': 'New record',
-  'panel.record.id': 'Record id',
-  'panel.record.idHint': 'The file name. Changing it breaks links from other notes.',
-  'panel.record.body': 'Body',
-  'panel.record.bodyPlaceholder': 'Notes about this record…',
-  'panel.record.inline': 'Inline fields (read-only)',
-  'panel.record.inlineEmpty': 'No Key:: Value fields in the body.',
-  'panel.record.save': 'Save',
-  'panel.record.delete': 'Move to .trash',
-  'panel.record.deleteHint': 'The file moves to <tablesRoot>/.trash/. Nothing is permanently deleted.',
-  'panel.record.unsavedTitle': 'You have unsaved changes',
-  'panel.record.unsavedBody': 'Leaving this record now discards your draft.',
-  'panel.record.discard': 'Discard changes',
-  'panel.record.saved': 'Saved',
-  'panel.record.updated': 'Updated',
-  'panel.conflict.title': 'The AI just changed this record',
-  'panel.conflict.body': 'Your draft is still here. Choose which version to keep.',
-  'panel.conflict.mine': 'Keep mine',
-  'panel.conflict.theirs': 'Use the AI version',
-  'panel.conflict.diff': 'Show differences',
-  'panel.conflict.dismiss': 'Keep editing',
-  'panel.dialog.newTable.title': 'New table',
-  'panel.dialog.newTable.name': 'Table name',
-  'panel.dialog.newTable.description': 'Description',
-  'panel.dialog.newTable.columns': 'Columns (one per line: key | label | type)',
-  'panel.dialog.create': 'Create',
-  'panel.dialog.cancel': 'Cancel',
-  'panel.dialog.root.title': 'Tables folder',
-  'panel.dialog.root.body': 'Absolute path to the folder that holds your tables. Point it at a project directory to keep the notes in git.',
-  'panel.dialog.root.field': 'Folder path',
-  'panel.dialog.root.save': 'Switch folder',
-  'panel.dialog.import.title': 'Import CSV',
-  'panel.dialog.import.body': 'Paste CSV text. The first row becomes the column set; `id` or `title` names the record file.',
-  'panel.dialog.import.field': 'CSV',
-  'panel.dialog.import.submit': 'Import',
-  'panel.dialog.export.title': 'Export CSV',
-  'panel.dialog.confirmDelete': 'Move this record to .trash?',
-  'panel.toast.imported': 'Imported {count} records',
-  'panel.toast.exported': 'CSV copied to the clipboard',
-  'panel.toast.deleted': 'Moved to .trash',
-};
-
-function stringTable(ctx: finch.MiniToolContext): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, fallback] of Object.entries(PANEL_KEYS)) out[key] = tr(ctx, key, fallback);
-  return out;
-}
-
 async function buildInitPayload(ctx: finch.MiniToolContext, panel: finch.AppPanel) {
   const root = await resolveTablesRoot(ctx);
   const tables = await allTableListings(ctx);
@@ -289,7 +222,6 @@ async function buildInitPayload(ctx: finch.MiniToolContext, panel: finch.AppPane
     type: 'init',
     tablesRoot: root,
     tables,
-    strings: stringTable(ctx),
     env: panelEnv(ctx, panel),
     index: state.index?.lastScan ?? null,
   };
@@ -449,10 +381,15 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
 
     case 'createRecord': {
       const table = requireString(msg.table, 'table');
+      const fields = (msg.fields ?? {}) as YamlMap;
+      const writable = Object.values(fields).filter((value) => value !== undefined && value !== null).length;
+      if (writable === 0 && typeof msg.body !== 'string') {
+        throw new Error('Add at least one field before saving — an empty record would just be an empty file.');
+      }
       const index = await getIndex(ctx);
       const meta = await readTable(index.tablesRoot, table);
       const result = await upsertRecord(index.tablesRoot, table, meta, typeof msg.id === 'string' && msg.id ? msg.id : undefined, {
-        fields: (msg.fields ?? {}) as YamlMap,
+        fields,
         body: typeof msg.body === 'string' ? msg.body : undefined,
       });
       invalidateTable(table);
@@ -874,8 +811,22 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
 
     case 'upsert': {
       const table = requireString(input.table, 'table');
+      // A non-string record id used to be ignored, which silently produced
+      // "record.md" / "record-2.md" junk. Reject it instead of guessing.
+      if (input.record !== undefined && (typeof input.record !== 'string' || !input.record.trim())) {
+        throw new Error(
+          '"record" must be a record id string (the file name without .md). Omit it to derive the id from title, or pass record: "my-record".',
+        );
+      }
+      if (input.fields !== undefined && (typeof input.fields !== 'object' || input.fields === null || Array.isArray(input.fields))) {
+        throw new Error('"fields" must be an object of { field: value }, e.g. { "status": "Published" }.');
+      }
       const meta = await readTable(index.tablesRoot, table);
-      const fields = (input.fields && typeof input.fields === 'object' ? input.fields : {}) as YamlMap;
+      const fields = (input.fields ?? {}) as YamlMap;
+      const writable = Object.values(fields).filter((value) => value !== undefined).length;
+      if (writable === 0 && typeof input.body !== 'string') {
+        throw new Error('upsert needs at least one field in "fields" (or a body). Nothing was written.');
+      }
       const id = typeof input.record === 'string' && input.record.trim() ? input.record.trim() : undefined;
       const result = await upsertRecord(index.tablesRoot, table, meta, id, {
         fields,
@@ -1116,7 +1067,7 @@ export const __test__ = {
   COLUMN_TYPES,
   applyQuery,
   toRow,
-  stringTable,
+  translator,
   readTable,
   scanTable,
   listTrash,

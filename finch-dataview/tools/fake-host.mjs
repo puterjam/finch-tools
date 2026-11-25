@@ -6,17 +6,59 @@
  * temporary directory, so the tool, the file layer and the panel RPC handlers
  * under test are exactly the ones that ship — only the host boundary is fake.
  */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { activate } from '../dist/index.js';
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * Finch's real `ctx.i18n` only resolves fields a manifest declares — a custom
+ * key such as `panel.record.save` is NOT in the catalog, and `t()` returns the
+ * key itself. The fake host models that faithfully; the previous stub returned
+ * `false` for everything, so only the English fallback path was ever exercised
+ * and a page full of raw keys could still look green.
+ */
+function loadCatalog(locale) {
+  try {
+    return JSON.parse(readFileSync(join(root, 'i18n', `${locale}.json`), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function lookup(catalog, key) {
+  const value = key.split('.').reduce((node, part) => (node && typeof node === 'object' ? node[part] : undefined), catalog);
+  return typeof value === 'string' ? value : undefined;
+}
+
+export function makeI18n(locale = 'zh-CN') {
+  const primary = loadCatalog(locale);
+  const fallback = loadCatalog('en-US');
+  return {
+    locale,
+    has(key) {
+      return lookup(primary, key) !== undefined || lookup(fallback, key) !== undefined;
+    },
+    t(key, vars) {
+      let template = lookup(primary, key) ?? lookup(fallback, key) ?? key;
+      if (vars) {
+        template = template.replace(/\{(\w+)\}/g, (match, name) => (vars[name] === undefined ? match : String(vars[name])));
+      }
+      return template;
+    },
+    onDidChangeLocale: () => ({ dispose() {} }),
+  };
+}
+
 export const tempDirs = [];
 
-export function makeHost({ settingRoot = '', view = 'session' } = {}) {
+export function makeHost({ settingRoot = '', view = 'session', locale = 'zh-CN' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'finch-dataview-'));
   tempDirs.push(dir);
   const storagePath = join(dir, 'storage');
@@ -31,12 +73,7 @@ export function makeHost({ settingRoot = '', view = 'session' } = {}) {
     storagePath,
     subscriptions: [],
     logger: { info() {}, warn() {}, error() {}, debug() {} },
-    i18n: {
-      locale: 'zh-CN',
-      has: () => false,
-      t: (key) => key,
-      onDidChangeLocale: () => ({ dispose() {} }),
-    },
+    i18n: makeI18n(locale),
     storage: {
       async get(key) { return values.get(key); },
       async set(key, value) { values.set(key, value); },

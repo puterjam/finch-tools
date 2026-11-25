@@ -28,7 +28,7 @@
     "table"
   ],
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/index.js && node -e \"const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});for(const f of ['panel.html','panel.css','panel.js'])fs.copyFileSync('src/'+f,'dist/'+f)\"",
+    "build": "node tools/build.mjs",
     "typecheck": "tsc --noEmit",
     "smoke": "npm run build && node tools/smoke.mjs",
     "ui-smoke": "npm run build && node tools/ui-smoke.mjs",
@@ -53,11 +53,11 @@
       "tools": true,
       "skills": true,
       "settingsMenu": {
-        "icon": "table",
+        "icon": "lucide:table",
         "tooltip": "Data Tables settings"
       },
       "appView": {
-        "icon": "table",
+        "icon": "lucide:table",
         "description": "Browse your Markdown tables, edit records, and keep views in sync with the AI.",
         "source": {
           "type": "local",
@@ -65,7 +65,7 @@
         }
       },
       "appPanel": {
-        "icon": "table",
+        "icon": "lucide:table",
         "viewType": "dataview.panel",
         "instanceMode": "single",
         "showInLauncher": true,
@@ -76,18 +76,18 @@
         "toolbar": [
           {
             "id": "back",
-            "icon": "arrow-left",
+            "icon": "lucide:arrow-left",
             "tooltip": "Back"
           },
           {
             "id": "new-table",
-            "icon": "plus",
+            "icon": "lucide:plus",
             "label": "New table",
             "tooltip": "Create a table"
           },
           {
             "id": "new-record",
-            "icon": "file-plus-2",
+            "icon": "lucide:file-plus-2",
             "label": "New record",
             "tooltip": "Add a record"
           },
@@ -96,12 +96,12 @@
           },
           {
             "id": "import",
-            "icon": "upload",
+            "icon": "lucide:upload",
             "tooltip": "Import CSV"
           },
           {
             "id": "export",
-            "icon": "download",
+            "icon": "lucide:download",
             "tooltip": "Export CSV"
           },
           {
@@ -109,7 +109,7 @@
           },
           {
             "id": "refresh",
-            "icon": "refresh-cw",
+            "icon": "lucide:refresh-cw",
             "tooltip": "Rescan files"
           }
         ]
@@ -124,10 +124,16 @@
   },
   "devDependencies": {
     "@finchtoys/minitool-api": "^0.3.13",
+    "@finchtoys/ui": "^0.1.4",
     "@playwright/test": "^1.64.1",
     "@types/node": "^24.10.1",
     "esbuild": "^0.25.12",
-    "typescript": "^5.9.3"
+    "lucide-react": "^0.556.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.9.3",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1"
   },
   "files": [
     "dist/",

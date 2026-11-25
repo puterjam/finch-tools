@@ -1,159 +1,17 @@
 <!doctype html>
-<!-- One page serves both `contributes.appView` and `contributes.appPanel` (same
-     `dist/panel.html`, same as finch-markdown-editor). The host tells us which
-     one we are in through `finch:env.view`, and only the app view shows the
-     in-page brand header — the panel already has the tab chrome above it. -->
+<!-- One page is both `contributes.appView` and `contributes.appPanel` (same
+     dist/panel.html). The host says which scope this instance is through
+     `finch:env.view`; React renders from there. -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Data Tables</title>
+<link rel="stylesheet" href="ui.css">
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-<div id="app" class="app" data-view="loading">
-  <header id="appHeader" class="app-header" hidden>
-    <div class="app-brand">
-      <span class="app-brand-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
-      </span>
-      <div class="app-brand-text">
-        <h1 id="appTitle" data-i18n="panel.appTitle">Data Tables</h1>
-        <p id="appTagline"></p>
-      </div>
-    </div>
-    <div class="app-root">
-      <span class="app-root-label" data-i18n="panel.home.root">Folder</span>
-      <code id="rootPath" class="app-root-path"></code>
-      <button id="changeRoot" class="btn btn-quiet" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="2.5"/></svg>
-        <span data-i18n="panel.home.changeRoot">Change folder</span>
-      </button>
-    </div>
-  </header>
-
-  <!-- ── Level 1: table list ─────────────────────────────────────────── -->
-  <section id="homeView" class="view" aria-labelledby="homeTitle">
-    <div class="home-head">
-      <div>
-        <h2 id="homeTitle" class="home-title" data-i18n="panel.home.title">Data Tables</h2>
-        <p id="homeTagline" class="home-tagline"></p>
-      </div>
-      <div class="home-cta">
-        <button id="newTable" class="btn btn-primary" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          <span data-i18n="panel.home.newTable">New table</span>
-        </button>
-      </div>
-    </div>
-    <div id="homeGrid" class="home-grid"></div>
-    <div id="homeEmpty" class="home-empty" hidden>
-      <p class="home-empty-title" data-i18n="panel.home.emptyTitle">No tables yet</p>
-      <p class="home-empty-body" data-i18n="panel.home.emptyBody">Create a table to start turning notes into records.</p>
-    </div>
-  </section>
-
-  <!-- ── Level 2: table detail ───────────────────────────────────────── -->
-  <section id="tableView" class="view" hidden>
-    <div class="table-head">
-      <button id="tableBack" class="icon-btn" type="button" data-i18n-tooltip="panel.back" aria-label="Back">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
-      </button>
-      <div class="table-title">
-        <h2 id="tableName"></h2>
-        <p id="tableSub" class="table-sub"></p>
-      </div>
-      <div class="table-tools">
-        <select id="viewSelect" class="control" aria-label="View"></select>
-        <input id="searchInput" class="control control-search" type="search" autocomplete="off">
-        <div class="menu-wrap">
-          <button id="columnsBtn" class="control control-button" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>
-            <span data-i18n="panel.table.columns">Columns</span>
-          </button>
-          <div id="columnsMenu" class="menu" hidden></div>
-        </div>
-        <button id="newRecord" class="btn btn-primary" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="M9 15h6"/></svg>
-          <span data-i18n="panel.table.newRecord">New record</span>
-        </button>
-      </div>
-    </div>
-    <div id="tableScroll" class="table-scroll">
-      <table id="recordsTable" class="records">
-        <thead><tr id="recordsHead"></tr></thead>
-        <tbody id="recordsBody"></tbody>
-      </table>
-      <p id="tableEmpty" class="table-empty" hidden></p>
-    </div>
-  </section>
-
-  <!-- ── Level 3: record detail ──────────────────────────────────────── -->
-  <section id="recordView" class="view record-view" hidden>
-    <div class="record-head">
-      <button id="recordBack" class="icon-btn" type="button" data-i18n-tooltip="panel.back" aria-label="Back">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
-      </button>
-      <div class="record-title">
-        <h2 id="recordTitle"></h2>
-        <p id="recordMeta" class="record-meta"></p>
-      </div>
-      <div class="record-actions">
-        <button id="recordDelete" class="btn btn-danger-quiet" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          <span data-i18n="panel.record.delete">Move to .trash</span>
-        </button>
-        <button id="recordSave" class="btn btn-primary" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
-          <span data-i18n="panel.record.save">Save</span>
-        </button>
-      </div>
-    </div>
-
-    <div id="conflictBanner" class="conflict" hidden>
-      <div class="conflict-text">
-        <b data-i18n="panel.conflict.title">The AI just changed this record</b>
-        <p data-i18n="panel.conflict.body">Your draft is still here. Choose which version to keep.</p>
-      </div>
-      <div class="conflict-actions">
-        <button id="conflictDiff" class="btn btn-quiet" type="button" data-i18n="panel.conflict.diff">Show differences</button>
-        <button id="conflictTheirs" class="btn btn-quiet" type="button" data-i18n="panel.conflict.theirs">Use the AI version</button>
-        <button id="conflictMine" class="btn" type="button" data-i18n="panel.conflict.mine">Keep mine</button>
-        <button id="conflictDismiss" class="icon-btn" type="button" data-i18n-tooltip="panel.conflict.dismiss" aria-label="Keep editing">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
-      </div>
-      <pre id="conflictDiffView" class="conflict-diff" hidden></pre>
-    </div>
-
-    <form id="recordForm" class="record-form" autocomplete="off"></form>
-
-    <section class="record-section">
-      <h3 class="record-section-title" data-i18n="panel.record.body">Body</h3>
-      <textarea id="bodyEditor" class="body-editor" spellcheck="false"></textarea>
-    </section>
-
-    <section id="inlineSection" class="record-section">
-      <h3 class="record-section-title" data-i18n="panel.record.inline">Inline fields (read-only)</h3>
-      <div id="inlineList" class="inline-list"></div>
-    </section>
-  </section>
-
-  <div id="toast" class="toast" hidden></div>
-</div>
-
-<dialog id="modal" class="modal">
-  <form method="dialog" id="modalForm">
-    <h2 id="modalTitle" class="modal-title"></h2>
-    <p id="modalBody" class="modal-body"></p>
-    <div id="modalFields" class="modal-fields"></div>
-    <div class="modal-actions">
-      <button id="modalCancel" class="btn btn-quiet" type="button" value="cancel"></button>
-      <button id="modalSubmit" class="btn btn-primary" type="submit" value="submit"></button>
-    </div>
-  </form>
-</dialog>
-
+<div id="root"></div>
 <script src="panel.js"></script>
 </body>
 </html>

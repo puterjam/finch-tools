@@ -8,12 +8,24 @@
     "outDir": "dist",
     "rootDir": "src",
     "skipLibCheck": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "noUncheckedIndexedAccess": true,
     "baseUrl": ".",
     "paths": {
-      "finch": ["node_modules/@finchtoys/minitool-api/finch.d.ts"]
-    }
+      "finch": [
+        "node_modules/@finchtoys/minitool-api/finch.d.ts"
+      ]
+    },
+    "jsx": "react-jsx",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
   },
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }
