@@ -708,8 +708,8 @@ async function handlePanelMessage(ctx: finch.MiniToolContext, panel: finch.AppPa
 const ACTION_DESCRIPTIONS: Record<string, string> = {
   status: 'Show tablesRoot, table count and index state.',
   list: 'List tables with record counts and column counts.',
-  create: 'Create a table: name, description, columns[], optional views[].',
-  schema: 'Add or change columns in _table.md. Existing records keep their fields.',
+  create: 'Create a table from a name alone. It starts with one 标题 column; do not design fields up front.',
+  schema: 'Optional tweak: rename/retype/reorder columns, or delete one (its values are cleared, records stay).',
   query: 'Query records by a saved view (view) or an inline filter/sort/group DSL.',
   get: 'Read one record: frontmatter, body and inline Key:: Value fields.',
   upsert: 'Create or merge-update one record. Frontmatter is merged, never replaced wholesale; pass body to rewrite the prose.',
@@ -729,7 +729,9 @@ function registerTool(ctx: finch.MiniToolContext): finch.Disposable {
       Object.entries(ACTION_DESCRIPTIONS)
         .map(([action, description]) => `  ${action.padEnd(10)} — ${description}`)
         .join('\n') +
-      '\nData layout: <tablesRoot>/<table>/_table.md holds the schema (columns[], views[]); every other .md file is one record whose file name is its id.\n' +
+      '\nData layout: one record per <tablesRoot>/<table>/<record>.md; the file name is the record id. Columns come from the records — a field used by any record is a column.\n' +
+      '_table.md only carries overrides (column order / label / type / hidden) plus saved views; it is NOT a schema you have to write first.\n' +
+      'Start from data: create with a name, then upsert records. A field that was never declared becomes a column automatically, typed from its first value and then fixed.\n' +
       'Upsert merges frontmatter instead of replacing it: pass only the fields you change, and use null to delete a field. Body is only rewritten when you pass body.\n' +
       'Inline `Key:: Value` fields in the body are read-only in this version — read them with action=get, do not try to edit them.\n' +
       'delete always moves the file to .trash; there is no permanent delete.',
@@ -747,7 +749,7 @@ function registerTool(ctx: finch.MiniToolContext): finch.Disposable {
         columns: {
           type: 'array',
           description:
-            'Column definitions for create/schema (key, label, type, options, required). For action=query this is instead the projection: an array of field names.',
+            'Only for action=schema (tweak a column: key, label, type, options) or action=query (projection: an array of field names). action=create does not need it — columns appear as records use fields.',
           items: { type: 'object' },
         },
         views: { type: 'array', description: 'View definitions: { id, name, filter, sort, group, columns }.', items: { type: 'object' } },
@@ -762,7 +764,7 @@ function registerTool(ctx: finch.MiniToolContext): finch.Disposable {
         format: { type: 'string', enum: ['json', 'markdown'], description: 'Query output format. Default json.' },
         limit: { type: 'number', description: 'Max rows returned by query. Default 100.' },
         fields: { type: 'object', description: 'Frontmatter fields to merge (upsert) or set (create). null removes a field.' },
-        remove: { type: 'array', description: 'Column keys to drop from the schema (action=schema). Record data is untouched.', items: { type: 'string' } },
+        remove: { type: 'array', description: 'Column keys to delete (action=schema). Their values are cleared from every record; the records themselves stay.', items: { type: 'string' } },
         fill: { type: 'boolean', description: 'For upsert: only fill fields that are currently empty instead of overwriting.', },
         body: { type: 'string', description: 'Record body in Markdown. Omit to keep the existing body.' },
         csv: { type: 'string', description: 'CSV text for import_csv.' },

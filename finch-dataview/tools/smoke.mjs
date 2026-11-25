@@ -628,6 +628,16 @@ async function main() {
 
     // Callers kept healthy: the fake host's i18n must behave like the real one.
     check('fake host returns the key for an unknown key', host.ctx.i18n.t('panel.record.save') === 'panel.record.save');
+
+    // The tool description is in context on every call — it must teach the
+    // data-first flow, not the old "declare columns first" one.
+    const tool = host.tool('dataview');
+    const description = tool.description ?? '';
+    check('create description asks only for a name', /name alone/i.test(description) && !/name, description, columns\[\]/i.test(description), description.split('\n').find((line) => line.includes('create')));
+    check('description calls _table.md overrides, not schema', description.includes('NOT a schema') && !/holds the schema/i.test(description));
+    check('schema is described as an optional tweak', /Optional tweak/i.test(description));
+    const columnsParam = tool.inputSchema?.properties?.columns?.description ?? '';
+    check('columns param no longer implies create needs it', /action=create does not need it/i.test(columnsParam), columnsParam);
   }
 
   host.cleanup();

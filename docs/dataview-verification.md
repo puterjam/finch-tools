@@ -226,6 +226,17 @@ smoke 断言：三条非法调用全部报错、表目录文件数不变、不�
 第二次因为那一行的 `recordId` 还是空，又建了一条（`第一条-2`）。现在单元格记着上次提交的值并在提交中
 加锁，重复提交直接跳过；同时记录 id 只按 `title` / `name` 推导，不再把 `2026-12-31` 这种单元格值当文件名。
 
+### 工具描述还在教「先建列」
+
+数据优先改完之后，`systemPrompt` 和随包 SKILL 都改了，但**工具描述**没跟上——它才是每次调用都在上下文里、模型最先读的那段：
+
+```
+create — Create a table: name, description, columns[], optional views[].
+Data layout: <tablesRoot>/<table>/_table.md holds the schema (columns[], views[])
+```
+
+两句都在把模型往「先设计字段」上带。现在改成：`create` 只说「给个名字，默认一列标题，不要提前设计字段」；`_table.md` 明写「只存顺序/标签/类型/隐藏这些覆盖信息，不是要先写的 schema」；`schema` 标成 optional tweak；`columns` 参数注明「action=create 不需要它」。smoke 里补了 4 条断言，描述或参数一旦退回旧说法就失败。
+
 ### 并行 upsert：临时文件撞名 + 静默丢列
 
 真机反馈：一次并行发 5 个 `upsert`，两个返回
@@ -305,7 +316,7 @@ ENOENT: no such file or directory, rename '.../_table.md.tmp-74520-1795607877325
 cd finch-dataview
 npm install
 npm run typecheck
-npm run smoke       # 160 项，假宿主 + 真文件（含 12 路并发写回归）
+npm run smoke       # 164 项，假宿主 + 真文件（含 12 路并发写回归）
 npm run ui-smoke    # 56 项，真 Chromium + 真后端处理器
 npm run perf        # 扫描耗时实测
 npx @finchtoys/minitools doctor .
