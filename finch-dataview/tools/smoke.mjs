@@ -344,8 +344,6 @@ async function main() {
     check('the column definition is gone', !afterDelete.columns.some((column) => column.key === 'tags'));
     const kept = readdirSync(join(host.storagePath, 'tables/空白表')).filter((name) => name.endsWith('.md') && !name.startsWith('_')).length;
     eq('records survive a column delete', kept, before);
-    const cleaned = JSON.parse(readFileSync(join(host.storagePath, 'tables/空白表/第二行.md'), 'utf-8').length ? '{}' : '{}');
-    void cleaned;
     const row2 = host.json(await host.run({ action: 'get', table: '空白表', record: '第二行' }));
     check('the deleted column value is cleared from records', row2.frontmatter.tags === undefined, JSON.stringify(row2.frontmatter));
   }
@@ -376,6 +374,55 @@ async function main() {
     check('deleteColumn removes it', removed.ok && removed.data.key === '备注');
     const protectedTitle = await panel.send({ type: 'deleteColumn', table: '空白表', key: 'title', requestId: 'g8' });
     check('the 标题 column cannot be deleted', protectedTitle.ok === false && /cannot be deleted/.test(protectedTitle.error), JSON.stringify(protectedTitle));
+  }
+
+  // ── 5e. parallel writes ─────────────────────────────────────────────────
+  // A real user hit `ENOENT ... _table.md.tmp-<pid>-<ms>` because two parallel
+  // upserts built the same temp name, and a lost column when both merged from
+  // the same snapshot. 12 writes land in the same tick; every one must succeed
+  // and every discovered column must survive.
+  console.log('\n# parallel writes');
+  {
+    const PARALLEL = 12;
+    const results = await Promise.all(
+      Array.from({ length: PARALLEL }, (_, index) =>
+        host.run({
+          action: 'upsert',
+          table: '空白表',
+          record: `并发-${index}`,
+          fields: { title: `并发 ${index}`, [`并发字段${index}`]: index % 2 === 0 ? index : `文本${index}` },
+        }),
+      ),
+    );
+    const failed = results.filter((result) => result.isError);
+    check(`all ${PARALLEL} parallel upserts succeed`, failed.length === 0, failed.map((result) => host.text(result)).join(' | '));
+
+    const meta = await readTable(join(host.storagePath, 'tables'), '空白表');
+    const keys = new Set(meta.columns.map((column) => column.key));
+    const lost = Array.from({ length: PARALLEL }, (_, index) => `并发字段${index}`).filter((key) => !keys.has(key));
+    check('no column is dropped when writes race', lost.length === 0, lost.join(','));
+    eq('parallel number columns keep their inferred type', meta.columns.find((column) => column.key === '并发字段0')?.type, 'number');
+    eq('parallel text columns keep their inferred type', meta.columns.find((column) => column.key === '并发字段1')?.type, 'text');
+
+    const dir = join(host.storagePath, 'tables/空白表');
+    const names = readdirSync(dir);
+    const records = names.filter((name) => /^并发-\d+\.md$/.test(name));
+    eq('every parallel record is on disk', records.length, PARALLEL);
+    check('no temporary files are left behind', names.every((name) => !name.includes('.tmp-')), names.filter((name) => name.includes('.tmp-')).join(','));
+
+    const sample = host.json(await host.run({ action: 'get', table: '空白表', record: '并发-3' }));
+    eq('parallel writes kept their own values', sample.frontmatter['并发字段3'], '文本3');
+
+    // Same record, same tick: last write wins, but nothing may corrupt the file.
+    const sameRecord = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        host.run({ action: 'upsert', table: '空白表', record: '并发-0', fields: { [`追加${index}`]: index } }),
+      ),
+    );
+    check('concurrent writes to one record all report success', sameRecord.every((result) => !result.isError), sameRecord.map((result) => host.text(result)).join(' | '));
+    const merged = host.json(await host.run({ action: 'get', table: '空白表', record: '并发-0' }));
+    const appended = Array.from({ length: 6 }, (_, index) => `追加${index}`).filter((key) => merged.frontmatter[key] !== undefined);
+    eq('no write is lost on a single record', appended.length, 6);
   }
 
   // ── 6. External edits + index invalidation ──────────────────────────────

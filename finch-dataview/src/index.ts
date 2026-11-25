@@ -50,6 +50,7 @@ import {
   toRow,
   uniqueSlug,
   upsertRecord,
+  withTableLock,
   writeTable,
   type ColumnDef,
   type ColumnType,
@@ -212,14 +213,30 @@ async function persistRecord(
   options: { expectedRev?: string } = {},
 ): Promise<{ result: Awaited<ReturnType<typeof upsertRecord>>; added: ColumnDef[] }> {
   const index = await getIndex(ctx);
-  const meta = await readTable(index.tablesRoot, table);
-  const result = await upsertRecord(index.tablesRoot, table, meta, id, input, options);
-  const added = columnsForNewFields(meta, result.fields);
-  if (added.length) {
-    await writeTable(index.tablesRoot, { ...meta, columns: [...meta.columns, ...added] });
-  }
-  invalidateTable(table);
-  return { result, added };
+  // Read meta → write record → merge discovered columns → write meta must be
+  // one step per table. AI calls tools in parallel; without this, two writes
+  // start from the same column snapshot and the last one drops the other's
+  // new column.
+  return withTableLock(`${index.tablesRoot}::${table}`, async () => {
+    const meta = await readTable(index.tablesRoot, table);
+    const result = await upsertRecord(index.tablesRoot, table, meta, id, input, options);
+    const added = columnsForNewFields(meta, result.fields);
+    if (added.length) {
+      try {
+        await writeTable(index.tablesRoot, { ...meta, columns: [...meta.columns, ...added] });
+      } catch (err) {
+        // The record is already on disk. Saying only "ENOENT" made the caller
+        // think nothing was written, so spell out the half-finished state.
+        throw new Error(
+          `Record "${result.id}" was written to "${table}", but registering new column(s) ` +
+            `${added.map((column) => column.key).join(', ')} failed: ${err instanceof Error ? err.message : String(err)}. ` +
+            'The record is on disk; run action=scan before relying on the column list.',
+        );
+      }
+    }
+    invalidateTable(table);
+    return { result, added };
+  });
 }
 
 // ── Panel registry ────────────────────────────────────────────────────────
@@ -449,13 +466,20 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       const table = requireString(msg.table, 'table');
       const key = requireString(msg.key, 'key').trim();
       const index = await getIndex(ctx);
-      const meta = await readTable(index.tablesRoot, table);
-      if (meta.columns.some((column) => column.key === key)) {
-        throw new Error(`Column "${key}" already exists.`);
-      }
-      const type = COLUMN_TYPES.includes(msg.columnType as ColumnType) ? (msg.columnType as ColumnType) : undefined;
-      const column: ColumnDef = { key, label: typeof msg.label === 'string' && msg.label.trim() ? msg.label.trim() : key, ...(type ? { type } : {}) };
-      await writeTable(index.tablesRoot, { ...meta, columns: [...meta.columns, column] });
+      const column = await withTableLock(`${index.tablesRoot}::${table}`, async () => {
+        const meta = await readTable(index.tablesRoot, table);
+        if (meta.columns.some((item) => item.key === key)) {
+          throw new Error(`Column "${key}" already exists.`);
+        }
+        const type = COLUMN_TYPES.includes(msg.columnType as ColumnType) ? (msg.columnType as ColumnType) : undefined;
+        const next: ColumnDef = {
+          key,
+          label: typeof msg.label === 'string' && msg.label.trim() ? msg.label.trim() : key,
+          ...(type ? { type } : {}),
+        };
+        await writeTable(index.tablesRoot, { ...meta, columns: [...meta.columns, next] });
+        return next;
+      });
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
       return { type: 'columnAdded', table, column };
@@ -465,22 +489,29 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       const table = requireString(msg.table, 'table');
       const key = requireString(msg.key, 'key');
       const index = await getIndex(ctx);
-      const meta = await readTable(index.tablesRoot, table);
-      const columns = meta.columns.length
-        ? meta.columns
-        : resolveColumns(meta, (await scanTableNow(ctx, table)).records.values()).map((column) => ({ key: column.key, label: column.label, type: column.type }));
-      const position = columns.findIndex((column) => column.key === key);
-      if (position === -1) throw new Error(`Column "${key}" not found.`);
-      const current = columns[position] as ColumnDef;
-      const next: ColumnDef = { ...current };
-      if (typeof msg.label === 'string' && msg.label.trim()) next.label = msg.label.trim();
-      if (msg.columnType === 'auto' || msg.columnType === null) delete next.type;
-      else if (COLUMN_TYPES.includes(msg.columnType as ColumnType)) next.type = msg.columnType as ColumnType;
-      if (msg.hidden === true) next.hidden = true;
-      else if (msg.hidden === false) delete next.hidden;
-      const merged = [...columns];
-      merged[position] = next;
-      await writeTable(index.tablesRoot, { ...meta, columns: merged });
+      const next = await withTableLock(`${index.tablesRoot}::${table}`, async () => {
+        const meta = await readTable(index.tablesRoot, table);
+        const columns = meta.columns.length
+          ? meta.columns
+          : resolveColumns(meta, (await scanTableNow(ctx, table)).records.values()).map((column) => ({
+            key: column.key,
+            label: column.label,
+            type: column.type,
+          }));
+        const position = columns.findIndex((column) => column.key === key);
+        if (position === -1) throw new Error(`Column "${key}" not found.`);
+        const current = columns[position] as ColumnDef;
+        const updated: ColumnDef = { ...current };
+        if (typeof msg.label === 'string' && msg.label.trim()) updated.label = msg.label.trim();
+        if (msg.columnType === 'auto' || msg.columnType === null) delete updated.type;
+        else if (COLUMN_TYPES.includes(msg.columnType as ColumnType)) updated.type = msg.columnType as ColumnType;
+        if (msg.hidden === true) updated.hidden = true;
+        else if (msg.hidden === false) delete updated.hidden;
+        const merged = [...columns];
+        merged[position] = updated;
+        await writeTable(index.tablesRoot, { ...meta, columns: merged });
+        return updated;
+      });
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
       return { type: 'columnUpdated', table, column: next };
@@ -491,9 +522,11 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       const key = requireString(msg.key, 'key');
       if (key === TITLE_KEY) throw new Error('The 标题 column cannot be deleted.');
       const index = await getIndex(ctx);
-      const meta = await readTable(index.tablesRoot, table);
-      await writeTable(index.tablesRoot, { ...meta, columns: meta.columns.filter((column) => column.key !== key) });
-      const cleared = await clearFieldValues(index.tablesRoot, table, [key]);
+      const cleared = await withTableLock(`${index.tablesRoot}::${table}`, async () => {
+        const meta = await readTable(index.tablesRoot, table);
+        await writeTable(index.tablesRoot, { ...meta, columns: meta.columns.filter((column) => column.key !== key) });
+        return clearFieldValues(index.tablesRoot, table, [key]);
+      });
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
       return { type: 'columnDeleted', table, key, cleared };
@@ -511,22 +544,24 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
     case 'saveTable': {
       const table = requireString(msg.table, 'table');
       const index = await getIndex(ctx);
-      const current = await readTable(index.tablesRoot, table);
-      const meta = msg.meta ?? {};
-      const columns = Array.isArray(meta.columns)
-        ? meta.columns.map(normalizeColumn).filter((column): column is ColumnDef => column !== null)
-        : current.columns;
-      const views = Array.isArray(meta.views)
-        ? meta.views.map(normalizeView).filter((view): view is ViewDef => view !== null)
-        : current.views;
-      const next: TableMeta = {
-        ...current,
-        name: typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : current.name,
-        description: typeof meta.description === 'string' ? meta.description : current.description,
-        columns,
-        views,
-      };
-      await writeTable(index.tablesRoot, next);
+      await withTableLock(`${index.tablesRoot}::${table}`, async () => {
+        const current = await readTable(index.tablesRoot, table);
+        const meta = msg.meta ?? {};
+        const columns = Array.isArray(meta.columns)
+          ? meta.columns.map(normalizeColumn).filter((column): column is ColumnDef => column !== null)
+          : current.columns;
+        const views = Array.isArray(meta.views)
+          ? meta.views.map(normalizeView).filter((view): view is ViewDef => view !== null)
+          : current.views;
+        const next: TableMeta = {
+          ...current,
+          name: typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : current.name,
+          description: typeof meta.description === 'string' ? meta.description : current.description,
+          columns,
+          views,
+        };
+        await writeTable(index.tablesRoot, next);
+      });
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'panel' }, panel);
       return { type: 'tableSaved', table };
@@ -534,8 +569,12 @@ async function handleRequest(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
 
     case 'createTable': {
       const name = requireString(msg.name, 'name');
-      const slug = await uniqueSlug(await resolveTablesRoot(ctx), slugify(name, 'table'), '');
+      const root = await resolveTablesRoot(ctx);
       const index = await getIndex(ctx);
+      // Two parallel creates of the same name must not pick the same directory.
+      const slug = await withTableLock(`${root}::create::${slugify(name, 'table')}`, async () =>
+        uniqueSlug(root, slugify(name, 'table'), ''),
+      );
       const columns: ColumnDef[] = [{ key: TITLE_KEY, label: TITLE_LABEL, type: 'text' }];
       const meta: TableMeta = {
         slug,
@@ -817,7 +856,6 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
 
     case 'schema': {
       const table = requireString(input.table, 'table');
-      const current = await readTable(index.tablesRoot, table);
       const incoming = (Array.isArray(input.columns) ? input.columns : [])
         .map(normalizeColumn)
         .filter((column): column is ColumnDef => column !== null);
@@ -825,21 +863,25 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
       if (incoming.length === 0 && remove.length === 0) {
         return text('Pass columns[] to add or update a column, or remove[] to delete one.', true);
       }
-      const merged = [...current.columns];
-      for (const [index0, column] of incoming.entries()) {
-        const rawType = (Array.isArray(input.columns) ? input.columns[index0] : undefined) as { type?: unknown } | undefined;
-        const position = merged.findIndex((item) => item.key === column.key);
-        if (position >= 0) {
-          const next = { ...merged[position], ...column } as ColumnDef;
-          if (rawType?.type === 'auto') delete next.type;
-          merged[position] = next;
-        } else {
-          merged.push(column);
+      const nextColumns = await withTableLock(`${index.tablesRoot}::${table}`, async () => {
+        const current = await readTable(index.tablesRoot, table);
+        const merged = [...current.columns];
+        for (const [index0, column] of incoming.entries()) {
+          const rawType = (Array.isArray(input.columns) ? input.columns[index0] : undefined) as { type?: unknown } | undefined;
+          const position = merged.findIndex((item) => item.key === column.key);
+          if (position >= 0) {
+            const next = { ...merged[position], ...column } as ColumnDef;
+            if (rawType?.type === 'auto') delete next.type;
+            merged[position] = next;
+          } else {
+            merged.push(column);
+          }
         }
-      }
-      const nextColumns = merged.filter((column) => !remove.includes(column.key));
-      await writeTable(index.tablesRoot, { ...current, columns: nextColumns });
-      if (remove.length) await clearFieldValues(index.tablesRoot, table, remove);
+        const kept = merged.filter((column) => !remove.includes(column.key));
+        await writeTable(index.tablesRoot, { ...current, columns: kept });
+        if (remove.length) await clearFieldValues(index.tablesRoot, table, remove);
+        return kept;
+      });
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'ai' });
       return text(
@@ -968,7 +1010,6 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
 
     case 'view_save': {
       const table = requireString(input.table, 'table');
-      const current = await readTable(index.tablesRoot, table);
       const view = normalizeView({
         id: input.view ?? input.id,
         name: input.name ?? input.view ?? input.id,
@@ -978,11 +1019,14 @@ async function runAction(ctx: finch.MiniToolContext, action: string, input: Reco
         columns: input.columns,
       });
       if (!view) return text('view_save needs a view id, e.g. view="published".', true);
-      const views = [...current.views];
-      const position = views.findIndex((item) => item.id === view.id);
-      if (position >= 0) views[position] = view;
-      else views.push(view);
-      await writeTable(index.tablesRoot, { ...current, views });
+      await withTableLock(`${index.tablesRoot}::${table}`, async () => {
+        const current = await readTable(index.tablesRoot, table);
+        const views = [...current.views];
+        const position = views.findIndex((item) => item.id === view.id);
+        if (position >= 0) views[position] = view;
+        else views.push(view);
+        await writeTable(index.tablesRoot, { ...current, views });
+      });
       invalidateTable(table);
       await notifyChanged(ctx, { table, kind: 'table', origin: 'ai' });
       return text(`Saved view "${view.id}" (${view.name}) in table "${table}". Query it with action=query, view="${view.id}".`);

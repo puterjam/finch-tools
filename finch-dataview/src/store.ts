@@ -10,7 +10,7 @@
  * mini tool's own storagePath even when `tablesRoot` points at a project.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import { access, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -746,11 +746,44 @@ export async function listTables(
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+/**
+ * Unique across processes *and* across calls in the same millisecond: parallel
+ * tool calls used to build the same `tmp-<pid>-<ms>` name, and the first
+ * rename stole the file from under the second one (ENOENT on `_table.md`).
+ */
+let tempSequence = 0;
+
 async function atomicWrite(file: string, content: string): Promise<void> {
   await ensureDir(dirname(file));
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  tempSequence += 1;
+  const unique = `${process.pid}-${Date.now()}-${tempSequence}-${randomBytes(4).toString('hex')}`;
+  const tmp = `${file}.tmp-${unique}`;
   await writeFile(tmp, content, 'utf-8');
   await rename(tmp, file);
+}
+
+/**
+ * Per-key serialization for read-modify-write on one table's metadata.
+ *
+ * A record write has to read `_table.md`, merge the columns it discovered and
+ * write it back. Two upserts doing that concurrently would each start from the
+ * same snapshot, and the later write would silently drop the other's column.
+ */
+const tableLocks = new Map<string, Promise<void>>();
+
+export function withTableLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const previous = tableLocks.get(key) ?? Promise.resolve();
+  const result = previous.then(run, run);
+  // Keep the chain alive even when a caller's write throws.
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  tableLocks.set(key, settled);
+  void settled.then(() => {
+    if (tableLocks.get(key) === settled) tableLocks.delete(key);
+  });
+  return result;
 }
 
 export function isMissing(err: unknown): boolean {

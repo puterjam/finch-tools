@@ -1,6 +1,6 @@
 {
   "name": "finch-dataview",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Treat Markdown notes as a database: one record per file, frontmatter as typed fields, query views shared by AI and the panel.",
   "author": {
     "name": "PuterJam",
