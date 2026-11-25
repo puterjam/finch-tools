@@ -1,0 +1,189 @@
+# finch-dataview v0.1.0 · 验证记录
+
+对应设计文档：[`dataview-design.md`](./dataview-design.md) §10 验收标准。
+日期：2026-11-25 · 环境：macOS（Apple Silicon）、Finch 1.8.2(2895)、Node 24.16.0、Chromium 156（Playwright 1.64.1）
+
+所有数字都是本机实跑结果；没测到的写在最后，不估算。
+
+---
+
+## 1. 验收标准逐条
+
+### ① `npx @finchtoys/minitools doctor .` 通过
+
+```
+Finch mini tool: Data Tables
+  id:      finch-dataview
+  version: 0.1.0
+  main:    dist/index.js
+  permissions: filesystem=readwrite（启用时会向用户展示）
+✓ No issues found.
+```
+
+### ② `npm run build && npm pack` → tarball 安装 → Toolcase 可启用
+
+- `npm pack` 产物 45.3 kB（解包 172.7 kB，10 个文件）：`dist/index.js`、`dist/panel.{html,css,js}`、`i18n/{en-US,zh-CN}.json`、`skills/dataview/SKILL.md`、`icon.png`、`package.json`、`README.md`。**没有** `src/`、`tsconfig.json`、`node_modules`。
+- 安装目录 `~/.finch/extensions/finch-dataview` 实测 192 KB，与 tarball 内容一致。
+- `npx @finchtoys/minitools remove finch-dataview` → `add /tmp/finch-dataview-0.1.0.tgz` 走的是真实产物路径，不是目录拷贝。
+- 启用后运行时报告 `enabled: true`、`tools: [{ name: "dataview", title: "Data Tables" }]`。
+
+实测发现并修掉的一个真问题：`settingsMenu` 一开始写在 `finch.settingsMenu`（根层），doctor 不报错，但宿主拒绝加载并报
+`settings menu is not declared in manifest contributes.settingsMenu`。正确位置是 `finch.contributes.settingsMenu`；修正后 `MiniTool reload` 一次即恢复，`error` 字段消失。**doctor 不覆盖这一条，只能靠装完看运行时状态。**
+
+### ③ AI 侧：建表 → 写 5 条 → 视图查询 → 改一条 → 删一条（进 `.trash`），全程不碰文件
+
+用 `finch` CLI 驱动**真实 Finch 运行时**（不是测试桩）跑的一轮，会话 `24482bf2…`：
+
+| 步骤 | 结果 |
+|---|---|
+| `status` | tablesRoot = `~/.finch/extension-data/finch-dataview/tables`，建表前 0 张表 |
+| `create` | 表 `acceptance-check`，4 列（title/status/version/stars）+ 视图 `published` |
+| `upsert` ×5 | `markdown-editor`、`todolist`、`image-gen`、`dataview`、`skin-studio` |
+| `query view=published` | 2 条 |
+| 把 `todolist` 改成 `status=Published` | 再查 3 条；`version`/`stars` 仍在（合并写生效） |
+| `delete skin-studio` | 文件出现在 `tables/.trash/acceptance-check/skin-studio-2026-11-25T08-48-47-639Z.md` |
+
+落盘证据（真实文件，已核对）：
+
+```markdown
+# tables/acceptance-check/_table.md
+---
+name: 验收清单
+columns:
+  - key: title
+    label: 名称
+    type: text
+    required: true
+  - key: status
+    label: 状态
+    type: select
+    options: [Draft, Published]
+  - key: version
+    label: 版本
+    type: text
+  - key: stars
+    label: Star 数
+    type: number
+views:
+  - id: published
+    name: 已发布
+    filter:
+      status: Published
+description: 数据表小程序验收用清单
+---
+```
+
+```markdown
+# tables/acceptance-check/todolist.md（只改过 status）
+---
+title: 待办清单
+status: Published
+version: 0.9.3
+stars: 76
+created: 2026-11-25
+updated: 2026-11-25
+---
+```
+
+验收完成后把这批样例表整体移出了扩展数据目录（`~/.Trash/finch-dataview-acceptance/`），没有留在用户数据里。
+
+### ④ UI 侧：列表 → 详情 → 记录三级可看可改；落盘是合法 md
+
+`tools/ui-smoke.mjs`：真实 Chromium 加载 `dist/panel.html`，页面每个 `postMessage` 都转发进**真实后端处理器**（同一个 `handlePanelMessage`），因此「页面写了记录」是靠读磁盘文件验证的，不是靠桩。52 项全过，覆盖：
+
+- 列表卡片（表名、记录数、列数）、目录路径、appView 头部；
+- 表格页：40 条记录、表头跟随 schema、搜索过滤、已存视图过滤（只留 Published）、列显隐；
+- 新建记录 → 磁盘出现 `written-by-the-panel.md`，`parseFrontmatter` 复核 frontmatter 合法、`stars` 仍是数字、`status` 仍是 select 值、正文与行内字段都在；
+- 行内 `Key:: Value` 在页面只读展示（`#inlineList` 里 0 个 input）；
+- 返回列表自动出现新记录；
+- 删除走确认弹窗，文件进 `.trash` 且可从 `.trash` 读回；
+- CSV 导入生成 `csv-row.md`（frontmatter 类型正确）、导出首行为 `id,title` 且包含刚导入的行。
+
+### ⑤ 协同：AI 改记录时页面自动更新、不丢滚动；同时改同一条出现冲突且草稿不丢
+
+同一个 ui-smoke：
+
+- 表格页 `scrollTop=300` 时 AI 改 `record-20` → 单元格原地变 `Renamed by AI`，`scrollTop` 仍是 300，行数不变（走的是单行替换，不是整表重建）。
+- 打开 `record-05`，在正文写草稿 → AI 重写该文件 → 出现冲突条，编辑器里仍是用户草稿，磁盘仍是 AI 版本（没有静默覆盖）。
+- 「看差异」给出逐行 +/-；「用我的」把草稿写回磁盘（`conflictMine` 用 AI 的最新 rev 强制提交）；「用 AI 版」把编辑器换成 AI 内容。
+- `tools/smoke.mjs` 同时从 RPC 层钉住这条：带旧 `rev` 的 `saveRecord` 返回 `type: "conflict"` 且**不写文件**；用 `current.rev` 重提成功。
+- 离开有未保存修改的记录会先弹确认：取消则草稿仍在编辑框里，放弃则离开且这份草稿从未落盘。
+
+### ⑥ 主题：浅色/深色全部跟随，无白板
+
+- 注入 `--finch-*` 浅色 token → `#app` 背景 `rgb(247, 247, 249)`；换成深色 token → `rgb(22, 23, 26)`，正文色 `rgb(242, 242, 244)`。
+- 深色下扫描 `#app / .app-header / .home-head / .doc-card / .home-grid / #tableView / th / td / .control / .btn-primary`，**没有**不透明近白背景。
+- 不注入任何 token、仅 `prefers-color-scheme: dark` 时，`body` 背景仍为 `rgb(22, 23, 26)`——首帧不会是白板。
+
+### ⑦ 时序类逻辑先写假宿主冒烟证明
+
+`tools/smoke.mjs`（108 项全过，零 token，真文件在临时目录）：
+
+- **frontmatter**：块/流两种序列与映射、行内映射、注释、引号、`0.1.2` 保持字符串、`true`/`42` 不被误转类型；解析→写回→再解析完全一致，正文与未知字段不丢。
+- **索引失效**：首次扫描 `parsed=N`；同一份缓存再扫 `parsed=0 / reused=N`；外部改一个文件后只剩 1 个重新解析，且新值可见；缓存写在 `storagePath/index-cache.json`，`tablesRoot` 里没有缓存文件。
+- **冲突检测**：见 ⑤。
+- **删除**：文件从表目录消失、`.trash` 里出现、查询不再返回；`.trash` 不会被当成一张表列出。
+- **CRUD**：create/schema/view_save/upsert(`null` 删字段、`fill` 只补空)/get/query(9 个操作符、排序空值沉底、分组、投影)/export_csv/import_csv/scan 全覆盖；未知操作符直接报错而不是静默全匹配。
+- **路径安全**：`table="../etc"` 被拒（`Invalid table id`）。
+- **tablesRoot**：`setTablesRoot` 生效并隔离；不存在的目录被拒；`ctx.settings.tablesRoot` 在 storage 为空时作为兜底。
+
+---
+
+## 2. 性能实测（设计文档 §11 要求）
+
+`npm run perf`：真实写入 N 个记录文件（每条约 300 字节、5 个 frontmatter 字段），跑真实 `query`/`scan`。
+
+| 文件数 | 命中记录 | 冷扫描（全量解析） | 热读（内存索引） | 热读（磁盘缓存，模拟重开会话） | 改 1 个文件后重扫 |
+|---|---|---|---|---|---|
+| 1000 | 333 | 71.2 ms | 0.8 ms | 15.5 ms | 11.4 ms |
+| 3000 | 1000 | 146.2 ms | 2.0 ms | 41.1 ms | 34.6 ms |
+
+读法：
+
+- 冷扫描接近线性（约 0.05 ms/文件），三千文件 0.15 秒，**远低于**需要分页/预建数据库的阈值，v0.1.0 不做额外优化是合理的。
+- 「热读」几乎免费；重开会话后的首次读取主要花在 `readdir + stat`（三千文件 41 ms），比全量解析快 3.5 倍。
+- 单文件修改后的重扫 = 一次 `stat` 全量 + 解析 1 个文件；没有出现「改一条、全表重读」。
+
+面板首屏（7 张表 / 4800 条记录）：**首次打开 11.5 ms（冷缓存）、再次打开 3.5 ms**。
+列表只用 `readdir` 数文件 + 索引缓存里的最新时间戳，**不解析任何记录**——最初那版为了
+显示记录数会把每张表整表扫一遍，3000 条记录的表光画一张卡片就要全量读，这条在实测后改掉了。
+
+未测：10000+ 文件、网络盘/机械盘、Windows 文件系统、并发多表同时扫描。这些没有数字，不写结论。
+
+---
+
+## 3. 与设计文档的偏差（都是有原因的）
+
+1. **`ctx.ui.pickFile({ mode: 'folder' })` 不存在。** SDK 0.3.13 / 0.3.20 的 `FilePickerOptions` 都没有 folder 模式（`strings` 扫 app.asar 也没有文件夹选择器）。实现改为两条路：设置菜单里弹输入框直接填/粘绝对路径（主路径），或「选目录里的一个文件」用 `pickFile` 取父目录（辅助路径）。两者都不需要新权限。
+2. **记录 id 不可重命名（v0.1.0）。** 设计说「重命名文件即改 id，UI 需提示会断链」。这一版干脆不提供重命名入口，新建时可指定 id，之后只读展示 —— 没有入口就不会断链，比给个带警告的破坏性操作更安全。重命名留到 v0.1.1 和「发给 AI」一起做。
+3. **分组只有 DSL，没有 UI 控件。** `group` 在查询层和工具里可用（设计 §2.3 的 DSL 包含它），面板的筛选/排序/列显隐已落地，分组视图按设计 §9 属于 v0.1.1，所以页面暂不提供分组切换。
+4. **`minVersion: 1.6.3`**：按 `ctx.ui.onDidOpenPanel` / `panel.onDidChangeVisibility` / `appView` 的可用版本取下限（与 skin-studio 一致），没有沿用更高的 1.7.0。
+
+---
+
+## 4. 已知限制 / 没做的事
+
+- **行内字段不能编辑**（设计 §9 已定：v0.1.1）。
+- **没有 DQL / DataviewJS**（设计 §1 明确不做）。
+- **外部改动靠 `scan` 或重开表格才可见**：面板不做文件 watcher，避免为一个只读快照常驻 fs.watch。AI 写入会主动失效索引并广播，所以「AI 改 → 页面更新」是实时的。
+- **并发写没有加锁**：同一文件瞬时并发写仍可能互相覆盖，靠 `rev` 冲突检测在用户侧兜底；AI 侧是串行调用，没有暴露这个问题。
+- **Windows / 网络盘未实测。**
+- **启动时偶尔看到一次空表再刷新**：`init` 与页面自己的 `requestInit` 各来一次，重复渲染是幂等的，所以只影响首帧观感，没有数据错误。
+
+---
+
+## 5. 复现
+
+```bash
+cd finch-dataview
+npm install
+npm run typecheck
+npm run smoke       # 108 项，假宿主 + 真文件
+npm run ui-smoke    # 52 项，真 Chromium + 真后端处理器
+npm run perf        # 扫描耗时实测
+npx @finchtoys/minitools doctor .
+npm run build && npm pack --pack-destination /tmp
+npx @finchtoys/minitools remove finch-dataview
+npx @finchtoys/minitools add /tmp/finch-dataview-0.1.0.tgz
+# 然后在 Finch 工具箱启用；改了包再跑一次 MiniTool reload
+```

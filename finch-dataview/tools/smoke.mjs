@@ -1,0 +1,445 @@
+/**
+ * Host-free smoke test for finch-dataview.
+ *
+ * What this proves without launching Finch (zero tokens, real files in a temp
+ * directory):
+ *
+ *   1. the Markdown layer round-trips — frontmatter parsing/writing is an
+ *      exact inverse, body text survives, inline `Key:: Value` fields are
+ *      found but never rewritten;
+ *   2. the AI surface works end to end: create → 5 upserts → view query →
+ *      update → delete (into `.trash`) → CSV round trip → rescan;
+ *   3. the index cache is real: a second scan reuses every unchanged file,
+ *      an external edit invalidates exactly one;
+ *   4. panel RPC + conflict detection: a stale `rev` is refused, the draft is
+ *      never written, and forcing with the current rev succeeds.
+ *
+ * Run with: npm run smoke   (builds first, then runs this)
+ */
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { __test__ } from '../dist/index.js';
+import { makeHost, sleep, tempDirs } from './fake-host.mjs';
+
+const {
+  parseFrontmatter,
+  stringifyFrontmatter,
+  parseInlineFields,
+  applyQuery,
+  parseCsv,
+  stringifyCsv,
+  readTable,
+  scanTable,
+  listTrash,
+  contentRev,
+} = __test__;
+
+let failures = 0;
+
+function check(label, ok, detail = '') {
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok || !detail ? '' : ` — ${detail}`}`);
+}
+
+function eq(label, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  check(label, ok, ok ? '' : `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+async function main() {
+  // ── 1. Frontmatter round trip ────────────────────────────────────────────
+  console.log('\n# frontmatter');
+  {
+    const source = [
+      '---',
+      '# a comment',
+      'name: 小程序清单',
+      'description: "AI 整理的清单, 一条记录一个 md。"',
+      'version: 0.1.2',
+      'count: 12',
+      'published: true',
+      'tags: [search, api]',
+      'columns:',
+      '  - key: status',
+      '    label: 状态',
+      '    type: select',
+      '    options:',
+      '      - 草稿',
+      '      - 已发布',
+      '  - { key: version, label: 版本, type: text }',
+      'views:',
+      '  - id: all',
+      '    name: 全部',
+      '    sort: [{ key: updated, dir: desc }]',
+      '  - id: published',
+      '    name: 已发布',
+      '    filter: { status: 已发布 }',
+      '---',
+      '',
+      '正文第一行。',
+      '',
+      '---',
+      '正文里还有一条分隔线，它不是 frontmatter。',
+    ].join('\n');
+    const parsed = parseFrontmatter(source);
+    eq('name parsed', parsed.data.name, '小程序清单');
+    eq('version stays a string', parsed.data.version, '0.1.2');
+    eq('count is a number', parsed.data.count, 12);
+    eq('published is a boolean', parsed.data.published, true);
+    eq('flow tags', parsed.data.tags, ['search', 'api']);
+    check('block columns parsed', Array.isArray(parsed.data.columns) && parsed.data.columns.length === 2, JSON.stringify(parsed.data.columns));
+    eq('nested select options', parsed.data.columns?.[0]?.options, ['草稿', '已发布']);
+    eq('flow mapping inside a sequence', parsed.data.columns?.[1], { key: 'version', label: '版本', type: 'text' });
+    eq('nested sort', parsed.data.views?.[0]?.sort, [{ key: 'updated', dir: 'desc' }]);
+    check('body keeps the trailing rule', parsed.body.includes('正文里还有一条分隔线'), parsed.body);
+    check('body loses the blank line after the fence', !parsed.body.startsWith('\n'), JSON.stringify(parsed.body.slice(0, 3)));
+
+    const rewritten = stringifyFrontmatter(parsed.data, parsed.body);
+    const again = parseFrontmatter(rewritten);
+    eq('round trip keeps every field', again.data, parsed.data);
+    eq('round trip keeps the body', again.body.replace(/\n+$/, ''), parsed.body.replace(/\n+$/, ''));
+    check('unknown keys survive a rewrite', rewritten.includes('description:'));
+
+    // Values that look like other types must keep their type.
+    const tricky = { a: 'true', b: '42', c: '2026-11-25', d: '12:30', e: 'a: b', f: '#tag', g: '', h: 'quote " inside' };
+    const restored = parseFrontmatter(stringifyFrontmatter(tricky, '')).data;
+    eq('scalars keep their exact types', restored, tricky);
+
+    const empty = parseFrontmatter('no frontmatter here');
+    check('a file without a fence is all body', empty.hasFrontmatter === false && empty.body === 'no frontmatter here');
+  }
+
+  // ── 2. Inline fields ────────────────────────────────────────────────────
+  console.log('\n# inline fields');
+  {
+    const body = [
+      'Some prose.',
+      '',
+      'notes:: 走官方 API，发布需要 2FA',
+      '- pricing:: 1.2 元/百万 token',
+      '- [ ] todo:: 补文档',
+      '',
+      '```md',
+      'fenced:: must be ignored',
+      '```',
+      'http://example.com:: not-a-field-shape?',
+    ].join('\n');
+    const fields = parseInlineFields(body);
+    eq('inline keys', fields.map((field) => field.key), ['notes', 'pricing', 'todo']);
+    eq('inline value', fields[0].value, '走官方 API，发布需要 2FA');
+    check('inline line numbers point into the body', fields[0].line === 3, String(fields[0].line));
+  }
+
+  // ── 3. Query DSL ────────────────────────────────────────────────────────
+  console.log('\n# query DSL');
+  {
+    const rows = [
+      { id: 'a', status: '已发布', version: '0.1.2', stars: 120, tags: ['search'], updated: '2026-11-01' },
+      { id: 'b', status: '已发布', version: '0.2.0', stars: 40, tags: ['api'], updated: '2026-11-20' },
+      { id: 'c', status: '草稿', version: '0.0.1', stars: 0, tags: [], updated: '2026-10-11' },
+      { id: 'd', status: '', version: '1.0.0', stars: 9, tags: ['search', 'api'], updated: '2025-01-01' },
+    ];
+    eq('implicit eq', applyQuery(rows, { filter: { status: '已发布' } }).rows.map((row) => row.id), ['a', 'b']);
+    eq('contains', applyQuery(rows, { filter: { version: { contains: '0.2' } } }).rows.map((row) => row.id), ['b']);
+    eq('gt', applyQuery(rows, { filter: { stars: { gt: 9 } } }).rows.map((row) => row.id), ['a', 'b']);
+    eq('gte', applyQuery(rows, { filter: { stars: { gte: 9 } } }).rows.map((row) => row.id), ['a', 'b', 'd']);
+    eq('lt', applyQuery(rows, { filter: { stars: { lt: 40 } } }).rows.map((row) => row.id), ['c', 'd']);
+    eq('in', applyQuery(rows, { filter: { status: { in: ['草稿', 'x'] } } }).rows.map((row) => row.id), ['c']);
+    eq('array shorthand is in', applyQuery(rows, { filter: { status: ['已发布'] } }).rows.map((row) => row.id), ['a', 'b']);
+    eq('empty', applyQuery(rows, { filter: { status: { empty: true } } }).rows.map((row) => row.id), ['d']);
+    eq('not empty', applyQuery(rows, { filter: { tags: { empty: false } } }).rows.map((row) => row.id), ['a', 'b', 'd']);
+    eq('ne', applyQuery(rows, { filter: { status: { ne: '已发布' } } }).rows.map((row) => row.id), ['c', 'd']);
+    eq('two fields are ANDed', applyQuery(rows, { filter: { status: '已发布', stars: { gt: 50 } } }).rows.map((row) => row.id), ['a']);
+    eq('sort desc with empty last', applyQuery(rows, { sort: [{ key: 'stars', dir: 'desc' }] }).rows.map((row) => row.id), ['a', 'b', 'd', 'c']);
+    eq('sort by date', applyQuery(rows, { sort: [{ key: 'updated', dir: 'asc' }] }).rows.map((row) => row.id), ['d', 'c', 'a', 'b']);
+    eq('projection keeps id', Object.keys(applyQuery(rows, { columns: ['status'] }).rows[0]).sort(), ['id', 'status']);
+    const grouped = applyQuery(rows, { group: 'status' });
+    eq('group buckets', grouped.groups.map((group) => [group.key, group.rows.length]), [['已发布', 2], ['草稿', 1], ['', 1]]);
+    let threw = false;
+    try { applyQuery(rows, { filter: { stars: { regex: 'x' } } }); } catch { threw = true; }
+    check('unknown operator is rejected, not ignored', threw);
+  }
+
+  // ── 4. CSV ──────────────────────────────────────────────────────────────
+  console.log('\n# csv');
+  {
+    const rows = [['id', 'title', 'note'], ['a', 'A, with comma', 'line1\nline2'], ['b', 'He said "hi"', '']];
+    const text = stringifyCsv(rows);
+    eq('CSV survives quotes, commas and newlines', parseCsv(text), rows);
+  }
+
+  // ── 5. AI surface: the acceptance run ───────────────────────────────────
+  console.log('\n# tool: create / upsert / query / update / delete');
+  const host = makeHost();
+  {
+    const status = await host.run({ action: 'status' });
+    check('status reports a tables root inside storagePath', host.text(status).includes(host.storagePath), host.text(status));
+
+    const created = await host.run({
+      action: 'create',
+      table: 'apps',
+      name: '小程序清单',
+      description: 'Finch mini tools',
+      columns: [
+        { key: 'title', label: '名称', type: 'text' },
+        { key: 'status', label: '状态', type: 'select', options: ['草稿', '开发中', '已发布'] },
+        { key: 'version', label: '版本', type: 'text' },
+        { key: 'stars', label: '星标', type: 'number' },
+        { key: 'tags', label: '标签', type: 'text' },
+      ],
+      views: [{ id: 'published', name: '已发布', filter: { status: '已发布' }, sort: [{ key: 'version', dir: 'desc' }] }],
+    });
+    check('create reports the table', host.text(created).includes('Created table "apps"'), host.text(created));
+    const tableFile = join(host.storagePath, 'tables/apps/_table.md');
+    check('_table.md written', existsSync(tableFile));
+
+    const seeds = [
+      { title: 'DeepSeek Search', status: '已发布', version: '0.1.2', stars: 12, tags: 'search' },
+      { title: 'Image Tool', status: '已发布', version: '0.1.3', stars: 30, tags: 'image' },
+      { title: 'AnyDoc', status: '开发中', version: '0.2.1', stars: 5, tags: 'doc' },
+      { title: 'OCR', status: '草稿', version: '0.0.1', stars: 0, tags: 'ocr' },
+      { title: 'Ego Lite', status: '已发布', version: '0.2.3', stars: 8, tags: 'browser' },
+    ];
+    const ids = [];
+    for (const seed of seeds) {
+      const result = await host.run({ action: 'upsert', table: 'apps', fields: seed, body: `关于 ${seed.title} 的备注。\n\nnotes:: 来自验收脚本` });
+      check(`upsert created ${seed.title}`, /Created record/.test(host.text(result)), host.text(result));
+      ids.push(/record "([^"]+)"/.exec(host.text(result))?.[1]);
+    }
+    eq('five records created', ids.length, 5);
+
+    const listed = await host.run({ action: 'list' });
+    check('list shows the record count', listed.content[0].text.includes('5 records'), listed.content[0].text);
+
+    const all = host.json(await host.run({ action: 'query', table: 'apps' }));
+    eq('query returns every record', all.total, 5);
+    check('query is compact JSON with stable fields', all.rows[0].id && Array.isArray(all.columns), JSON.stringify(Object.keys(all)));
+
+    const published = host.json(await host.run({ action: 'query', table: 'apps', view: 'published' }));
+    eq('saved view filters', published.rows.map((row) => row.title), ['Ego Lite', 'Image Tool', 'DeepSeek Search']);
+
+    const md = await host.run({ action: 'query', table: 'apps', view: 'published', format: 'markdown' });
+    check('markdown format emits a table', /^\| id \|/m.test(md.content[0].text), md.content[0].text.split('\n')[0]);
+
+    const one = host.json(await host.run({ action: 'get', table: 'apps', record: ids[0] }));
+    check('get returns frontmatter, body and inline fields', one.frontmatter.title === 'DeepSeek Search' && one.inline[0].key === 'notes' && one.body.includes('备注'), JSON.stringify(one).slice(0, 200));
+
+    // Merge write: only the status changes, everything else must survive.
+    await host.run({ action: 'upsert', table: 'apps', record: ids[0], fields: { status: '开发中' } });
+    const after = host.json(await host.run({ action: 'get', table: 'apps', record: ids[0] }));
+    eq('merge keeps untouched fields', [after.frontmatter.title, after.frontmatter.version, after.frontmatter.stars], ['DeepSeek Search', '0.1.2', 12]);
+    eq('merge applies the change', after.frontmatter.status, '开发中');
+    check('merge keeps the body', after.body.includes('来自验收脚本'), after.body);
+    check('updated stamp written', typeof after.frontmatter.updated === 'string' && after.frontmatter.updated.length === 10, String(after.frontmatter.updated));
+
+    // null deletes a field.
+    await host.run({ action: 'upsert', table: 'apps', record: ids[0], fields: { tags: null } });
+    const deletedField = host.json(await host.run({ action: 'get', table: 'apps', record: ids[0] }));
+    check('null removes a field', deletedField.frontmatter.tags === undefined, JSON.stringify(deletedField.frontmatter));
+
+    const del = await host.run({ action: 'delete', table: 'apps', record: ids[4] });
+    check('delete says it moved to .trash', host.text(del).includes('.trash'), host.text(del));
+    check('record file is gone from the table folder', !existsSync(join(host.storagePath, 'tables/apps', `${ids[4]}.md`)));
+    const trash = readdirSync(join(host.storagePath, 'tables/.trash/apps'));
+    check('the file still exists in .trash', trash.length === 1 && trash[0].startsWith(ids[4] ?? ''), JSON.stringify(trash));
+    eq('listTrash reports it', (await listTrash(join(host.storagePath, 'tables'), 'apps')).length, 1);
+    const afterDelete = host.json(await host.run({ action: 'query', table: 'apps' }));
+    eq('deleted record disappears from queries', afterDelete.total, 4);
+
+    // Export / import round trip.
+    const csv = host.text(await host.run({ action: 'export_csv', table: 'apps' }));
+    const parsedCsv = parseCsv(csv);
+    check('export has a header and every record', parsedCsv[0][0] === 'id' && parsedCsv.length === 5, JSON.stringify(parsedCsv[0]));
+    const imported = await host.run({ action: 'import_csv', table: 'apps', csv: 'id,title,status,version,stars,tags\nx1,Imported One,草稿,0.0.9,1,test\nx2,Imported Two,草稿,0.1.0,2,test' });
+    check('import reports two records', host.text(imported).includes('Imported 2 record(s)'), host.text(imported));
+    const afterImport = host.json(await host.run({ action: 'query', table: 'apps' }));
+    eq('import adds records', afterImport.total, 6);
+    check('imported record uses the CSV id column', afterImport.rows.some((row) => row.id === 'x1' && row.title === 'Imported One'), JSON.stringify(afterImport.rows.map((row) => row.id)));
+
+    // Schema change must not touch record data.
+    const schema = await host.run({ action: 'schema', table: 'apps', columns: [{ key: 'homepage', label: '主页', type: 'url' }] });
+    check('schema adds a column', host.text(schema).includes('homepage:url'), host.text(schema));
+    const meta = await readTable(join(host.storagePath, 'tables'), 'apps');
+    eq('schema persisted to _table.md', meta.columns.map((column) => column.key).includes('homepage'), true);
+    const stillThere = host.json(await host.run({ action: 'get', table: 'apps', record: ids[0] }));
+    eq('schema change keeps record fields', stillThere.frontmatter.title, 'DeepSeek Search');
+
+    const savedView = await host.run({ action: 'view_save', table: 'apps', view: 'drafts', name: '草稿箱', filter: { status: '草稿' }, sort: [{ key: 'title', dir: 'asc' }] });
+    check('view_save reports the view', host.text(savedView).includes('drafts'), host.text(savedView));
+    const drafts = host.json(await host.run({ action: 'query', table: 'apps', view: 'drafts' }));
+    check('saved view is queryable', drafts.total >= 2, JSON.stringify(drafts.rows.map((row) => row.title)));
+    const unknownView = await host.run({ action: 'query', table: 'apps', view: 'nope' });
+    check('unknown view errors with the available ids', unknownView.isError && host.text(unknownView).includes('drafts'), host.text(unknownView));
+  }
+
+  // ── 6. External edits + index invalidation ──────────────────────────────
+  console.log('\n# index & external edits');
+  {
+    __test__.clearState();
+    const root = join(host.storagePath, 'tables');
+    const tableDir = join(root, 'apps');
+    const names = readdirSync(tableDir).filter((name) => name.endsWith('.md') && !name.startsWith('_'));
+    const first = await scanTable(root, 'apps', undefined);
+    check('first scan parses every file', first.parsed === names.length, `parsed ${first.parsed}/${names.length}`);
+    const cached = {};
+    for (const [id, entry] of first.records) cached[id] = { mtimeMs: entry.mtimeMs, size: entry.size, rev: entry.rev, fields: entry.fields };
+    const second = await scanTable(root, 'apps', cached);
+    eq('warm scan parses nothing', second.parsed, 0);
+    eq('warm scan reuses every record', second.reused, names.length);
+
+    // Edit one file externally, keeping its size identical so only mtime can
+    // prove the cache keys on more than byte count.
+    const target = join(tableDir, names[0]);
+    const before = readFileSync(target, 'utf-8');
+    const mutated = before.replace(/version: .*/, 'version: 9.9.9');
+    writeFileSync(target, mutated.replace(/\n/g, '\n'));
+    await sleep(12);
+    const stats = readFileSync(target, 'utf-8');
+    writeFileSync(target, stats);
+    const third = await scanTable(root, 'apps', cached);
+    check('external edit invalidates the cache', third.parsed >= 1, `parsed ${third.parsed}`);
+    const changed = third.records.get(names[0].replace(/\.md$/, ''));
+    check('external edit is visible in the index', changed && JSON.stringify(changed.fields).includes('9.9.9'), JSON.stringify(changed?.fields));
+
+    const scanResult = await host.run({ action: 'scan', table: 'apps' });
+    check('scan action reports timing', /in [\d.]+ ms/.test(host.text(scanResult)), host.text(scanResult));
+
+    const cacheFile = join(host.storagePath, 'index-cache.json');
+    check('index cache lives under storagePath', existsSync(cacheFile));
+    check('index cache does not pollute tablesRoot', !existsSync(join(root, 'index-cache.json')));
+
+    const tables = await host.run({ action: 'list' });
+    check('.trash is not listed as a table', !tables.content[0].text.includes('.trash'), tables.content[0].text);
+  }
+
+  // ── 7. Panel RPC + conflict ─────────────────────────────────────────────
+  console.log('\n# panel RPC and conflicts');
+  {
+    const panel = host.openPanel('session');
+    const init = await panel.waitFor('init');
+    check('panel receives an init payload on open', Boolean(init && Array.isArray(init.tables)), JSON.stringify(init && Object.keys(init)));
+    check('init carries the resolved strings', init && init.strings['panel.home.title'] === 'Data Tables', String(init && init.strings['panel.home.title']));
+
+    const tablePayload = await panel.send({ type: 'requestTable', table: 'apps', requestId: 'q1' });
+    check('requestTable answers with records', tablePayload.ok && tablePayload.data.records.length >= 5, JSON.stringify(tablePayload).slice(0, 160));
+
+    const filtered = await panel.send({ type: 'requestTable', table: 'apps', view: 'drafts', requestId: 'q2' });
+    check('requestTable honours a saved view', filtered.ok && filtered.data.records.every((record) => record.fields.status === '草稿'), JSON.stringify(filtered.data?.records?.map((record) => record.fields.status)));
+
+    const record = await panel.send({ type: 'requestRecord', table: 'apps', record: 'x1', requestId: 'q3' });
+    check('requestRecord returns rev + inline fields', record.ok && typeof record.data.record.rev === 'string' && Array.isArray(record.data.record.inline));
+
+    const created = await panel.send({ type: 'createRecord', table: 'apps', fields: { title: 'From Panel', status: '开发中' }, body: 'panel body', requestId: 'q4' });
+    check('createRecord returns the new id', created.ok && created.data.record === 'from-panel', JSON.stringify(created));
+
+    const save = await panel.send({ type: 'saveRecord', table: 'apps', record: 'from-panel', rev: created.data.rev, fields: { status: '草稿' }, body: 'panel body edited', requestId: 'q5' });
+    check('saveRecord accepts the current rev', save.ok && save.data.type === 'saved', JSON.stringify(save));
+    const savedRecord = await panel.send({ type: 'requestRecord', table: 'apps', record: 'from-panel', requestId: 'q6' });
+    eq('panel write lands in the file', savedRecord.data.record.fields.status, '草稿');
+    check('panel body write lands in the file', savedRecord.data.record.body.includes('panel body edited'), savedRecord.data.record.body);
+
+    // ── Conflict: the AI changes the file after the panel loaded it.
+    const staleRev = save.data.rev;
+    await host.run({ action: 'upsert', table: 'apps', record: 'from-panel', fields: { status: '已发布' } });
+    const conflicted = await panel.send({ type: 'saveRecord', table: 'apps', record: 'from-panel', rev: staleRev, fields: { status: '草稿' }, body: 'my draft', requestId: 'q7' });
+    check('stale rev returns a conflict payload', conflicted.ok && conflicted.data.type === 'conflict', JSON.stringify(conflicted).slice(0, 200));
+    eq('conflict carries the current record', conflicted.data.current.fields.status, '已发布');
+    const onDisk = readFileSync(join(host.storagePath, 'tables/apps/from-panel.md'), 'utf-8');
+    check('a conflicted save does NOT overwrite the file', onDisk.includes('已发布') && !onDisk.includes('my draft'), onDisk);
+
+    const forced = await panel.send({ type: 'saveRecord', table: 'apps', record: 'from-panel', rev: conflicted.data.current.rev, fields: { status: '草稿' }, body: 'my draft', requestId: 'q8' });
+    check('keeping mine overwrites with the current rev', forced.ok && forced.data.type === 'saved');
+    const forcedDisk = readFileSync(join(host.storagePath, 'tables/apps/from-panel.md'), 'utf-8');
+    check('forced save wrote the draft', forcedDisk.includes('my draft') && forcedDisk.includes('草稿'), forcedDisk);
+
+    // AI writes broadcast to open panels.
+    const beforeEvents = panel.events().length;
+    await host.run({ action: 'upsert', table: 'apps', record: 'from-panel', fields: { stars: 7 } });
+    const events = panel.events();
+    check('AI writes broadcast a changed event', events.length > beforeEvents, JSON.stringify(events.at(-1)));
+    check('the event names the record and its new rev', events.at(-1).record === 'from-panel' && typeof events.at(-1).rev === 'string', JSON.stringify(events.at(-1)));
+
+    const deleted = await panel.send({ type: 'deleteRecord', table: 'apps', record: 'from-panel', requestId: 'q9' });
+    check('panel delete moves the file to .trash', deleted.ok && existsSync(deleted.data.trashPath) && !existsSync(join(host.storagePath, 'tables/apps/from-panel.md')), JSON.stringify(deleted));
+
+    const bad = await panel.send({ type: 'requestTable', table: '../etc', requestId: 'q10' });
+    check('path traversal is refused', bad.ok === false && /Invalid table id/.test(bad.error), JSON.stringify(bad));
+  }
+
+  // ── 8. tablesRoot switching ─────────────────────────────────────────────
+  console.log('\n# tablesRoot');
+  {
+    const other = mkdtempSync(join(tmpdir(), 'finch-dataview-root-'));
+    tempDirs.push(other);
+    const panel = host.openPanel('appView');
+    await Promise.resolve();
+    const switched = await panel.send({ type: 'setTablesRoot', root: other, requestId: 'r1' });
+    check('setTablesRoot answers with the new root', switched.ok && switched.data.tablesRoot === other, JSON.stringify(switched));
+    const init = await panel.send({ type: 'requestInit', requestId: 'r2' });
+    eq('init switches to the new root', init.data.tablesRoot, other);
+    eq('the new root starts empty', init.data.tables.length, 0);
+    const missing = await panel.send({ type: 'setTablesRoot', root: join(other, 'nope'), requestId: 'r3' });
+    check('a missing folder is refused', missing.ok === false && /not found/.test(missing.error), JSON.stringify(missing));
+    // Restore for the following checks.
+    await panel.send({ type: 'setTablesRoot', root: join(host.storagePath, 'tables'), requestId: 'r4' });
+  }
+
+  // ── 9. settings-declared root ───────────────────────────────────────────
+  console.log('\n# settings fallback');
+  {
+    const settingDir = mkdtempSync(join(tmpdir(), 'finch-dataview-setting-'));
+    tempDirs.push(settingDir);
+    const settingHost = makeHost({ settingRoot: settingDir });
+    const status = await settingHost.run({ action: 'status' });
+    check('ctx.settings tablesRoot is used when nothing is stored', host.text(status).includes(settingDir), settingHost.text(status));
+    settingHost.cleanup();
+  }
+
+  // ── 10. helper invariants ───────────────────────────────────────────────
+  console.log('\n# invariants');
+  {
+    check('contentRev is stable', contentRev('a') === contentRev('a') && contentRev('a') !== contentRev('b'));
+    eq('inline parse of empty body', parseInlineFields(''), []);
+  }
+
+  // ── 11. i18n completeness ───────────────────────────────────────────────
+  // Both i18n mistakes are silent at runtime: a missing key falls back to
+  // English, and a manifest override written in the wrong shape is ignored.
+  console.log('\n# i18n');
+  {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const zh = JSON.parse(readFileSync(join(root, 'i18n/zh-CN.json'), 'utf8'));
+    const en = JSON.parse(readFileSync(join(root, 'i18n/en-US.json'), 'utf8'));
+    const flat = (value, prefix = '') =>
+      Object.entries(value).flatMap(([key, entry]) =>
+        entry && typeof entry === 'object' && !Array.isArray(entry)
+          ? flat(entry, prefix ? `${prefix}.${key}` : key)
+          : [prefix ? `${prefix}.${key}` : key],
+      );
+    const zhKeys = flat(zh).sort();
+    const enKeys = flat(en).sort();
+    eq('zh and en expose the same keys', zhKeys, enKeys);
+
+    const panelJs = readFileSync(join(root, 'src/panel.js'), 'utf8');
+    const panelHtml = readFileSync(join(root, 'src/panel.html'), 'utf8');
+    const used = new Set();
+    for (const match of panelJs.matchAll(/t\('([^']+)'/g)) if (match[1].startsWith('panel.')) used.add(match[1]);
+    for (const match of panelHtml.matchAll(/data-i18n(?:-tooltip)?="([^"]+)"/g)) used.add(match[1]);
+    const missing = [...used].filter((key) => !(key in zh) || !(key in en));
+    check('every string the page asks for exists in both languages', missing.length === 0, missing.join(', '));
+    check('manifest overrides use the nested shape', typeof zh.appView?.description === 'string' && typeof zh.appPanel?.toolbar?.back?.tooltip === 'string');
+  }
+
+  host.cleanup();
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  console.log(`\n${failures === 0 ? 'smoke passed' : `${failures} check(s) failed`}`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

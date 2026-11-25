@@ -12,6 +12,7 @@ Mini tools that extend [Finch](https://finchwork.app/) with focused, user-facing
 - [`finch-helper`](./finch-helper/) — an assistant that answers questions about Finch usage, features and mini tool development from the official documentation knowledge base.
 - [`finch-delivery`](./finch-delivery/) — tracks and browses deliverables (Markdown, Word, PPT, PDF, Excel, web pages, images) produced by the AI across all sessions, with a card gallery Panel and Markdown text previews.
 - [`finch-multi-agent`](./finch-multi-agent/) — splits one goal into parallel sub-agent Sessions, run right inside the current conversation, coordinating through immutable artifacts, versioned reports and structured handoffs.
+- [`finch-dataview`](./finch-dataview/) — treats Markdown notes as a database: one record per file, frontmatter as typed fields, and views the AI and you edit at the same time.
 - [`finch-skin-studio`](./finch-skin-studio/) — sets the Home background image and tiling, saves AI-designed or current color schemes as custom skins, and switches between 6 built-in and custom skins from a card gallery Panel.
 - [`finch-yuanbao-search`](./finch-yuanbao-search/) — live web search through Tencent Yuanbao Search, returning ranked results with title, URL, source site, date and snippet so the AI can cite what it looked up.
 - [`finch-markdown-editor`](./finch-markdown-editor/) — edits Markdown with contextual AI revisions and bm.md-powered WeChat Official Account previews.
@@ -36,6 +37,7 @@ Mini tools that extend [Finch](https://finchwork.app/) with focused, user-facing
 - [`finch-helper`](./finch-helper/)：一个基于官方文档知识库回答 Finch 用法、功能与小程序开发问题的助手。
 - [`finch-delivery`](./finch-delivery/)：记录和浏览 AI 生成的交付物（Markdown、Word、PPT、PDF、Excel、网页、图片），以卡片画廊面板展示，支持 Markdown 文字预览和跨会话浏览。
 - [`finch-multi-agent`](./finch-multi-agent/)：在当前对话里把一个目标拆成多个并行的子智能体会话，通过不可变产物、版本化报告和结构化交接协作。
+- [`finch-dataview`](./finch-dataview/)：把 Markdown 笔记当数据库——一条记录一个文件，frontmatter 是类型化字段，AI 和你在同一份视图上同时改。
 - [`finch-yuanbao-search`](./finch-yuanbao-search/)：用腾讯云元宝搜索做联网检索，返回带标题、链接、来源站点、时间和摘要的排序结果，让 AI 能给出查过的出处。
 - [`finch-skin-studio`](./finch-skin-studio/)：设置首页背景图与平铺方式，把 AI 设计或当前使用的配色保存为自定义皮肤，用卡片画廊面板在 6 套内置与自定义皮肤间切换。
 - [`finch-markdown-editor`](./finch-markdown-editor/)：专注 Markdown 编辑体验，支持上下文 AI 改稿与 bm.md 驱动的公众号预览。

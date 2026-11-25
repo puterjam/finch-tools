@@ -1,0 +1,139 @@
+{
+  "name": "finch-dataview",
+  "version": "0.1.0",
+  "description": "Treat Markdown notes as a database: one record per file, frontmatter as typed fields, query views shared by AI and the panel.",
+  "author": {
+    "name": "PuterJam",
+    "url": "https://github.com/puterjam"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/puterjam/finch-tools.git",
+    "directory": "finch-dataview"
+  },
+  "homepage": "https://github.com/puterjam/finch-tools/tree/main/finch-dataview#readme",
+  "bugs": {
+    "url": "https://github.com/puterjam/finch-tools/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "keywords": [
+    "finch",
+    "finch-minitool",
+    "dataview",
+    "markdown",
+    "frontmatter",
+    "database",
+    "table"
+  ],
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/index.js && node -e \"const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});for(const f of ['panel.html','panel.css','panel.js'])fs.copyFileSync('src/'+f,'dist/'+f)\"",
+    "typecheck": "tsc --noEmit",
+    "smoke": "npm run build && node tools/smoke.mjs",
+    "ui-smoke": "npm run build && node tools/ui-smoke.mjs",
+    "perf": "npm run build && node tools/perf-scan.mjs",
+    "prepublishOnly": "npm run typecheck && npm run smoke && npx @finchtoys/minitools doctor ."
+  },
+  "finch": {
+    "manifestVersion": 1,
+    "minVersion": "1.6.3",
+    "name": "Data Tables",
+    "description": "Turn Markdown notes into a database: one file per record, frontmatter as typed fields, and views that AI and you edit at the same time.",
+    "systemPrompt": "When the user wants to build, fill in, query, or update a structured table of records (a list of apps, vendors, contacts, tasks) as plain Markdown files, use the dataview tool.",
+    "main": "dist/index.js",
+    "activationEvents": [
+      "onStartup"
+    ],
+    "miniToolType": "local",
+    "categories": [
+      "productivity"
+    ],
+    "contributes": {
+      "tools": true,
+      "skills": true,
+      "settingsMenu": {
+        "icon": "table",
+        "tooltip": "Data Tables settings"
+      },
+      "appView": {
+        "icon": "table",
+        "description": "Browse your Markdown tables, edit records, and keep views in sync with the AI.",
+        "source": {
+          "type": "local",
+          "path": "dist/panel.html"
+        }
+      },
+      "appPanel": {
+        "icon": "table",
+        "viewType": "dataview.panel",
+        "instanceMode": "single",
+        "showInLauncher": true,
+        "source": {
+          "type": "local",
+          "path": "dist/panel.html"
+        },
+        "toolbar": [
+          {
+            "id": "back",
+            "icon": "arrow-left",
+            "tooltip": "Back"
+          },
+          {
+            "id": "new-table",
+            "icon": "plus",
+            "label": "New table",
+            "tooltip": "Create a table"
+          },
+          {
+            "id": "new-record",
+            "icon": "file-plus-2",
+            "label": "New record",
+            "tooltip": "Add a record"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "id": "import",
+            "icon": "upload",
+            "tooltip": "Import CSV"
+          },
+          {
+            "id": "export",
+            "icon": "download",
+            "tooltip": "Export CSV"
+          },
+          {
+            "type": "spacer"
+          },
+          {
+            "id": "refresh",
+            "icon": "refresh-cw",
+            "tooltip": "Rescan files"
+          }
+        ]
+      }
+    },
+    "permissions": {
+      "filesystem": "readwrite",
+      "network": false,
+      "shell": false,
+      "sessions": true
+    }
+  },
+  "devDependencies": {
+    "@finchtoys/minitool-api": "^0.3.13",
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^24.10.1",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3"
+  },
+  "files": [
+    "dist/",
+    "i18n/",
+    "skills/",
+    "icon.png",
+    "README.md"
+  ]
+}

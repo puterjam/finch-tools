@@ -1,0 +1,106 @@
+{
+  "name": "数据表",
+  "description": "把 Markdown 笔记当数据库：一条记录一个文件，frontmatter 是字段，AI 和你在同一个视图上改。",
+  "systemPrompt": "当用户想把一组结构化记录（小程序清单、供应商、联系人、任务）建成或维护成纯 Markdown 文件时，使用 dataview 工具。",
+  "appView": {
+    "description": "浏览 Markdown 数据表、编辑记录，视图与 AI 共用同一份查询。"
+  },
+  "appPanel": {
+    "title": "数据表",
+    "toolbar": {
+      "back": {
+        "tooltip": "返回"
+      },
+      "new-table": {
+        "label": "新建表格",
+        "tooltip": "建一张表"
+      },
+      "new-record": {
+        "label": "新建记录",
+        "tooltip": "加一条记录"
+      },
+      "import": {
+        "tooltip": "导入 CSV"
+      },
+      "export": {
+        "tooltip": "导出 CSV"
+      },
+      "refresh": {
+        "tooltip": "重新扫描文件"
+      }
+    }
+  },
+  "settingsMenu": {
+    "tooltip": "数据表设置"
+  },
+  "panel.appTitle": "数据表",
+  "panel.back": "返回",
+  "panel.home.tagline": "每条记录都是一个 Markdown 文件。你在这里改，或者让 AI 改——写的是同一份笔记。",
+  "panel.home.newTable": "新建表格",
+  "panel.home.emptyTitle": "还没有表格",
+  "panel.home.emptyBody": "建一张表，就能开始把笔记变成记录。",
+  "panel.home.root": "目录",
+  "panel.home.changeRoot": "切换目录",
+  "panel.home.records": "{count} 条记录",
+  "panel.home.columns": "{count} 列",
+  "panel.home.updated": "更新于 {date}",
+  "panel.table.newRecord": "新建记录",
+  "panel.table.view": "视图",
+  "panel.table.allRecords": "全部记录",
+  "panel.table.search": "筛选记录…",
+  "panel.table.columns": "列",
+  "panel.table.empty": "还没有记录，先加一条。",
+  "panel.table.emptyFiltered": "这个视图下没有匹配的记录。",
+  "panel.record.newTitle": "新建记录",
+  "panel.record.id": "记录 id",
+  "panel.record.idHint": "就是文件名。改名会让其它笔记里的链接断掉。",
+  "panel.record.body": "正文",
+  "panel.record.bodyPlaceholder": "关于这条记录的说明…",
+  "panel.record.inline": "行内字段（只读）",
+  "panel.record.inlineEmpty": "正文里没有 Key:: Value 字段。",
+  "panel.record.save": "保存",
+  "panel.record.delete": "移到 .trash",
+  "panel.record.deleteHint": "文件会移进 <tablesRoot>/.trash/，不会真的删除。",
+  "panel.record.saved": "已保存",
+  "panel.record.updated": "更新于",
+  "panel.conflict.title": "AI 刚改过这条记录",
+  "panel.conflict.body": "你的草稿还在，选择保留哪一版。",
+  "panel.conflict.mine": "用我的",
+  "panel.conflict.theirs": "用 AI 版",
+  "panel.conflict.diff": "看差异",
+  "panel.conflict.dismiss": "继续编辑",
+  "panel.dialog.newTable.title": "新建表格",
+  "panel.dialog.newTable.name": "表格名称",
+  "panel.dialog.newTable.description": "说明",
+  "panel.dialog.newTable.columns": "列（每行一个：key | 名称 | 类型）",
+  "panel.dialog.create": "创建",
+  "panel.dialog.cancel": "取消",
+  "panel.dialog.root.title": "表格目录",
+  "panel.dialog.root.body": "存放所有表格的绝对路径。指向项目目录就能让这些笔记进 git。",
+  "panel.dialog.root.field": "目录路径",
+  "panel.dialog.root.save": "切换目录",
+  "panel.dialog.root.browseHint": "Finch 目前没有目录选择器：选中目录里的任意一个文件，它所在的目录就会成为表格目录。",
+  "panel.dialog.import.title": "导入 CSV",
+  "panel.dialog.import.body": "粘贴 CSV 文本。第一行作为列，id 或 title 列决定记录文件名。",
+  "panel.dialog.import.field": "CSV",
+  "panel.dialog.import.submit": "导入",
+  "panel.dialog.export.title": "导出 CSV",
+  "panel.dialog.confirmDelete": "把这条记录移到 .trash？",
+  "panel.toast.imported": "已导入 {count} 条记录",
+  "panel.toast.exported": "CSV 已复制到剪贴板",
+  "panel.toast.deleted": "已移到 .trash",
+  "menu.root": "表格目录",
+  "menu.changeRoot": "切换目录",
+  "menu.rescan": "重新扫描所有表格",
+  "menu.rescanned": "已重新扫描 {count} 张表。",
+  "dialog.root.title": "表格目录",
+  "dialog.root.body": "存放所有表格的绝对路径。指向项目目录就能让这些笔记进 git。",
+  "dialog.root.field": "目录路径",
+  "dialog.root.save": "切换目录",
+  "dialog.root.changed": "表格目录：{path}",
+  "dialog.cancel": "取消",
+  "panel.record.unsavedTitle": "还有未保存的修改",
+  "panel.record.unsavedBody": "现在离开这条记录，草稿就会丢掉。",
+  "panel.record.discard": "放弃修改",
+  "panel.home.title": "数据表"
+}
