@@ -173,9 +173,9 @@ ${dataNotes(m.warnings)}
 ${section('资产明细', `<div class="table-wrap"><table class="det"><thead><tr><th>类型</th><th>项目</th><th class="n">账户</th><th class="n">市值</th><th class="n">环比</th><th class="n">净申赎</th><th class="n">市场损益</th></tr></thead>
 <tbody>${body}</tbody></table></div>`, `${snap.month} · ${snap.assets.length} 条${prev ? ' · 含环比' : ' · 无上月可比'}`)}
 <div class="two">
-${section('负债', liabilityTable(snap), '本金、利率、月供与期数')}
 ${section('被动收入', passiveTable(m), `${fmt.wan(m.passive.annual)}/年`)}
 </div>
+${section('负债', liabilityTable(snap), '本金、利率、月供与期数')}
 ${section('覆盖度与安全线', coverageCard(m) + safetyCard(m), '被动收入覆盖与房贷压力测试')}
 ${cf?.breakdown?.length ? section('收支', cfBreakdown(cf), '按收支性质汇总') : ''}
 ${snap.note ? `<p class="muted">${esc(snap.note)}</p>` : ''}

@@ -279,6 +279,7 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .hcard .n{font-size:10.5px;line-height:1.5;white-space:normal}
 
 table.det{width:100%;border-collapse:collapse;font-size:11.5px}
+table.det.liab td:first-child,table.det.liab th:first-child{white-space:nowrap}
 table.det th{text-align:left;color:var(--fg3);font-weight:570;padding:8px 9px;border-bottom:1px solid var(--line);
   position:sticky;top:0;background:var(--card);z-index:1}
 table.det td{padding:8px 9px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
@@ -500,7 +501,7 @@ export function liabilityTable(snap: Snapshot): string {
       }</td></tr>`;
     })
     .join('');
-  return `<div class="table-wrap"><table class="det"><thead><tr><th>项目</th><th class="n">本金</th><th class="n">利率</th><th class="n">月供</th><th class="n">期数</th><th class="n">剩余利息</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="table-wrap"><table class="det liab"><thead><tr><th>项目</th><th class="n">本金</th><th class="n">利率</th><th class="n">月供</th><th class="n">期数</th><th class="n">剩余利息</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 export function classTable(m: Metrics): string {
@@ -1073,7 +1074,6 @@ ${section('净资产趋势与同比收益率', netWorthDualChart(net, yoy), `${s
 ${section('资产结构', allocationChart(m), `合计 ${fmt.wan(m.totalAssets)}`)}
 <div class="two">
 ${section('分类明细', classTable(m), '金额与占比')}
-${section('负债明细', liabilityTable(snap), '本金、利率、月供与期数')}
 ${section('流动性分层', liquidityCard(m), `灵活资金池 ${fmt.wan(m.liquidPool)}`)}
 </div>
 <div class="two">
@@ -1083,6 +1083,7 @@ ${section('覆盖度', coverageCard(m), '被动收入 ÷ 支出')}
 ${section('房贷安全线', safetyCard(m), '灵活资金与压力情景')}
 ${section('集中度', concentrationCard(m), '单一标的与标签敞口')}
 ${section('本月产品变动', movementsCard(snap), '申购 / 赎回 / 建仓 / 清仓')}
+${section('负债明细', liabilityTable(snap), '本金、利率、月供与期数')}
 ${section('收支', cashflowCard(snap) + (snap.note ? `<p class="muted">${esc(snap.note)}</p>` : ''), snap.month)}
 `;
 }
