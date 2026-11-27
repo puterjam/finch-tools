@@ -184,7 +184,9 @@ body{padding:16px;padding-top:var(--head-h, 56px)}
       b.type = 'button';
       b.className = 'mp-y' + (y === state.viewYear ? ' on' : '');
       b.textContent = y + ' 年';
-      b.addEventListener('click', function () { state.viewYear = y; renderPicker(); });
+      // stopPropagation 是必须的：renderPicker() 会把这批年份按钮 innerHTML 重建，
+      // 被点的那个节点当场脱离 DOM，冒泡到文档的外点检测会误判成「点了外面」而关掉弹框。
+      b.addEventListener('click', function (e) { e.stopPropagation(); state.viewYear = y; renderPicker(); });
       mpYears.appendChild(b);
     });
     mpGrid.innerHTML = '';
@@ -231,7 +233,8 @@ body{padding:16px;padding-top:var(--head-h, 56px)}
     if (state.open) closePicker(); else openPicker();
   });
   document.addEventListener('click', function (e) {
-    if (state.open && !mp.contains(e.target)) closePicker();
+    // 已脱离 DOM 的 target（子控件自己重渲染导致的）不算点到外面。
+    if (state.open && document.contains(e.target) && !mp.contains(e.target)) closePicker();
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && state.open) closePicker();
