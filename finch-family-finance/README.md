@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.21 — 概览头部加背景动效。三层纯 CSS，全在数字后面且 pointer-events:none：三个大光斑（accent / good / 紫）各自慢速漂移，周期 27/34/31s 互质所以看不出循环；一层发丝网格用椭圆 mask 只在中间浮出、背景 46s 平移一次；一道斜向光带大部分时间停在屏外，每 19s 扫过一次。颜色全走 color-mix 叠在 --bg 上，浅色皮肤不会洗白；只动 transform / background-position，prefers-reduced-motion 下全部停掉。
 - 0.9.20 — 修表头与内容对不齐：CSS 只给 `table.det td.n` 设了 `text-align:right`，没有 `th.n` 的规则，所以资产明细、负债、逐月记录这些表里带 `class="n"` 的表头（账户/市值/环比/净申赎/市场损益…）还是左对齐，跟右对齐的数字错开。规则改成 `td.n, th.n` 一起给。逐个表对过 th / td 的 class，其余都一致。
 - 0.9.19 — 空态虚线框补上下外边距（`margin:12px 0`）。以前 `.empty/.state` 只有内边距，虚线边框会直接贴上下相邻卡片的边（覆盖度空态压在安全线三张卡上最明显）。
 - 0.9.18 — 负债新增 `original`（原始贷款额）。`principal` 一直是当前剩余本金，放款时借了多少没地方存，于是面板和报表的负债表多开一列「原始贷款」，顺带算出已还掉多少本金。老库 `ensureColumns` 补列；全部负债都没录原始额时这一列自动不开，不会多一个空列。滚期时 `original` 跟着 `...prev` 往下带。
