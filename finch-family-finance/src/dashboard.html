@@ -348,11 +348,30 @@ body{padding:16px;padding-top:var(--head-h, 56px)}
     });
   }
 
-  /* ---------- 隐私遮罩：闭眼时把具体数值换成 ---- ---------- */
+  /* ---------- 隐私遮罩：闭眼时只遮金额，日期 / 期数 / 条数 / 面积这些照旧可见 ---------- */
   var DATE_ONLY = /^\d{4}-\d{2}(-\d{2})?$/;
-  var NUM = /\d+(?:[.,]\d+)?/g;
 
-  function maskText(s) { return s.replace(NUM, '----'); }
+  /** 一个数字算不算钱：看它摆在哪。满盘扫数字会把门牌房号、月份、条数、期数这些
+   *  一起遮掉，那是过度遮罩。三个条件命中任一就算金额：
+   *    1. 前面贴货币符号（¥ ￥ $）；
+   *    2. 后面跟万/亿、币种代码，或 /月 /年 这种金额后缀；
+   *    3. 自己就是千分位 + 两位小数的金额写法。
+   *  股数、期数、百分比、汇率都不算。 */
+  function isMoney(num, before, after) {
+    return (
+      /[¥￥$]\s*$/.test(before) ||
+      /^\s*(?:万|亿|HKD|USD|CNY|JPY|EUR|\/\s*[月年])/.test(after) ||
+      /^\d{1,3}(?:,\d{3})+\.\d{2}$/.test(num)
+    );
+  }
+
+  function maskText(s) {
+    return s.replace(/\d[\d,]*(?:\.\d+)?/g, function (num, offset, str) {
+      return isMoney(num, str.slice(Math.max(0, offset - 4), offset), str.slice(offset + num.length, offset + num.length + 8))
+        ? '----'
+        : num;
+    });
+  }
 
   function mask() {
     if (!state.masked) { document.body.classList.remove('masked'); return; }
