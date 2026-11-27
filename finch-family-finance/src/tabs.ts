@@ -170,8 +170,9 @@ export function renderMonth(db: Db, snap: Snapshot): string {
     .join('');
 
   const cf = snap.cashflow;
+  // 五个大数（总资产/总负债/净资产/灵活资金池/被动收入）概览 tab 已经摆过一遍，
+  // 月度明细不重复：这里每条资产都有市值与环比，合计再摆一次只是占掉首屏。
   return `
-${heroStats(m)}
 ${dataNotes(m.warnings)}
 ${section('资产明细', `<div class="table-wrap"><table class="det"><thead><tr><th>类型</th><th>项目</th><th class="n">账户</th><th class="n">市值</th><th class="n">环比</th><th class="n">净申赎</th><th class="n">市场损益</th></tr></thead>
 <tbody>${body}</tbody></table></div>`, `${snap.month} · ${snap.assets.length} 条${prev ? ' · 含环比' : ' · 无上月可比'}`)}
