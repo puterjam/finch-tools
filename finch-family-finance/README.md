@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.22 — 概览动效改成铺满顶部的环境光：`.hero-bg` 从 hero 盒子里的 absolute 改成 `position:fixed;top:0;left:0;right:0;height:380px;z-index:-1`，这样能盖到 body 的 16px 边距外面、也透到 fixed 导航条底下，不再有一圈被裁出来的硬边（z-index 必须是负数，fixed + 0 会画到卡片上面）。导航条背景透明度 92%→84%、模糊 16→18px，让光透得过来又保住滚动时的可读性。按反馈去掉那道斜光带，只留光斑和网格。
 - 0.9.21 — 概览头部加背景动效。三层纯 CSS，全在数字后面且 pointer-events:none：三个大光斑（accent / good / 紫）各自慢速漂移，周期 27/34/31s 互质所以看不出循环；一层发丝网格用椭圆 mask 只在中间浮出、背景 46s 平移一次；一道斜向光带大部分时间停在屏外，每 19s 扫过一次。颜色全走 color-mix 叠在 --bg 上，浅色皮肤不会洗白；只动 transform / background-position，prefers-reduced-motion 下全部停掉。
 - 0.9.20 — 修表头与内容对不齐：CSS 只给 `table.det td.n` 设了 `text-align:right`，没有 `th.n` 的规则，所以资产明细、负债、逐月记录这些表里带 `class="n"` 的表头（账户/市值/环比/净申赎/市场损益…）还是左对齐，跟右对齐的数字错开。规则改成 `td.n, th.n` 一起给。逐个表对过 th / td 的 class，其余都一致。
 - 0.9.19 — 空态虚线框补上下外边距（`margin:12px 0`）。以前 `.empty/.state` 只有内边距，虚线边框会直接贴上下相邻卡片的边（覆盖度空态压在安全线三张卡上最明显）。

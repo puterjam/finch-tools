@@ -61,40 +61,36 @@ h2 .sub,.section-head .sub{font-size:11.5px;color:var(--fg3);font-weight:450;let
 /* 卡片内容（长数字、表格）不得撑宽轨道，否则 auto-fit 会算出比容器更宽的列 */
 .grid>*{min-width:0}
 /* 概览头部：不用卡片，纯大数字；第一排三个，第二排两个错开居中 */
-.hero{padding:22px 8px 18px;display:flex;flex-direction:column;gap:26px;position:relative;overflow:hidden}
-/* 概览头部背景动效：三层叠在一起，全部在数字后面、pointer-events:none。
-   1. 三个大光斑各自慢速漂移，周期互质（27/34/31s），看起来不会同步循环；
-   2. 一层发丝网格，用椭圆 mask 只在中间浮出来，背景缓慢平移；
-   3. 一道斜向光带，大部分时间停在屏外，每 19s 扫过一次。
-   颜色全部走 color-mix 叠在 --bg 上，浅色皮肤下也不会洗白。 */
-.hero>*{position:relative;z-index:1}
-.hero-bg{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:hidden}
-.hero-bg i{position:absolute;display:block;border-radius:50%;filter:blur(54px);opacity:.34;will-change:transform}
-.hero-bg .g1{width:44%;aspect-ratio:1;left:1%;top:-30%;
+.hero{padding:22px 8px 18px;display:flex;flex-direction:column;gap:26px;position:relative}
+/* 概览头部背景动效：两层，纯 CSS。
+   1. 三个大光斑（accent / good / 紫）各自慢速漂移，周期 27/34/31s 互质，看不出同步循环；
+   2. 一层发丝网格，椭圆 mask 只在中间浮出，背景 46s 平移一格。
+   整层 position:fixed 钉在视口顶部、z-index:-1：这样它能铺到 body 的 16px 边距外面、
+   也能透到 fixed 导航条底下（导航条背景透明度配合调低），而不是被 hero 的盒子裁住。
+   z-index 必须是负数：fixed + z-index:0 会画到普通卡片上面，-1 才落到内容底下、body 底色上面。 */
+.hero-bg{position:fixed;top:0;left:0;right:0;height:380px;z-index:-1;pointer-events:none;overflow:hidden}
+.hero-bg i{position:absolute;display:block;border-radius:50%;filter:blur(64px);opacity:.36;will-change:transform}
+.hero-bg .g1{width:40%;aspect-ratio:1;left:4%;top:-34%;
   background:radial-gradient(circle,color-mix(in srgb,var(--accent) 80%,transparent),transparent 68%);
   animation:hfloat1 27s ease-in-out infinite}
-.hero-bg .g2{width:36%;aspect-ratio:1;left:33%;top:-16%;
+.hero-bg .g2{width:34%;aspect-ratio:1;left:34%;top:-20%;
   background:radial-gradient(circle,color-mix(in srgb,var(--good) 72%,transparent),transparent 68%);
   animation:hfloat2 34s ease-in-out infinite}
-.hero-bg .g3{width:40%;aspect-ratio:1;right:1%;top:-26%;
+.hero-bg .g3{width:38%;aspect-ratio:1;right:4%;top:-30%;
   background:radial-gradient(circle,color-mix(in srgb,#8b5cf6 72%,transparent),transparent 68%);
   animation:hfloat3 31s ease-in-out infinite}
 .hero-bg .grid{position:absolute;inset:-45% -20%;opacity:.15;
   background-image:linear-gradient(to right,color-mix(in srgb,var(--fg3) 26%,transparent) 1px,transparent 1px),
     linear-gradient(to bottom,color-mix(in srgb,var(--fg3) 26%,transparent) 1px,transparent 1px);
   background-size:38px 38px;
-  -webkit-mask-image:radial-gradient(ellipse 62% 72% at 50% 32%,#000,transparent 72%);
-  mask-image:radial-gradient(ellipse 62% 72% at 50% 32%,#000,transparent 72%);
+  -webkit-mask-image:radial-gradient(ellipse 66% 74% at 50% 30%,#000,transparent 72%);
+  mask-image:radial-gradient(ellipse 66% 74% at 50% 30%,#000,transparent 72%);
   animation:hpan 46s linear infinite}
-.hero-bg .sheen{position:absolute;top:-10%;left:-65%;width:52%;height:120%;filter:blur(20px);
-  background:linear-gradient(100deg,transparent,color-mix(in srgb,var(--accent) 22%,transparent),transparent);
-  animation:hsweep 19s ease-in-out infinite}
 @keyframes hfloat1{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(9%,7%,0) scale(1.18)}}
 @keyframes hfloat2{0%,100%{transform:translate3d(0,0,0) scale(1.08)}50%{transform:translate3d(-11%,6%,0) scale(.9)}}
 @keyframes hfloat3{0%,100%{transform:translate3d(0,0,0) scale(.95)}50%{transform:translate3d(-8%,11%,0) scale(1.16)}}
 @keyframes hpan{to{background-position:38px 38px}}
-@keyframes hsweep{0%,68%{transform:translateX(0)}100%{transform:translateX(320%)}}
-@media (prefers-reduced-motion:reduce){.hero-bg i,.hero-bg .grid,.hero-bg .sheen{animation:none}}
+@media (prefers-reduced-motion:reduce){.hero-bg i,.hero-bg .grid{animation:none}}
 .hero-row{display:flex;justify-content:center;align-items:flex-start;gap:clamp(24px,6vw,96px);flex-wrap:wrap}
 .hero-item{min-width:0;text-align:center}
 .hero-k{font-size:11px;color:var(--fg3);letter-spacing:.09em;font-weight:560}
@@ -485,7 +481,7 @@ export function heroStats(m: Metrics): string {
     `<div class="hero-item ${extra}"><div class="hero-k">${esc(k)}</div>` +
     `<div class="hero-v ${toneCls}">${esc(v)}</div><div class="hero-n">${esc(n)}</div></div>`;
   return `<div class="hero">
-<div class="hero-bg" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i><span class="grid"></span><span class="sheen"></span></div>
+<div class="hero-bg" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i><span class="grid"></span></div>
 <div class="hero-row">
 ${item('总资产', fmt.wan(m.totalAssets), `截至 ${m.asOf}`)}
 ${item('总负债', fmt.wan(m.totalLiabilities), `负债率 ${fmt.pct(m.debtRatio)}`, tone)}
