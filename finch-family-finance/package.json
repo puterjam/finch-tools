@@ -1,6 +1,6 @@
 {
   "name": "finch-family-finance",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "description": "Monthly family balance-sheet snapshots: the AI records them, a read-only panel and HTML report visualize net worth, liquidity, passive income coverage and mortgage safety.",
   "author": {
     "name": "PuterJam",
@@ -28,7 +28,7 @@
     "panel"
   ],
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --external:finch --external:node:fs --external:node:path --external:node:sqlite --external:node:crypto --loader:.css=text --outfile=dist/index.js && cp src/dashboard.html dist/dashboard.html",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --external:finch --external:node:fs --external:node:path --external:node:sqlite --external:node:crypto --loader:.css=text --outfile=dist/index.js && node scripts/copy-assets.mjs",
     "typecheck": "tsc --noEmit",
     "check:skill": "node scripts/check-skill.mjs",
     "seed": "node scripts/seed.mjs",

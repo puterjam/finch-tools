@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.11 — 修开面板首帧裸奔：`dist/dashboard.html` 里 `<style id="shared-css">` 原本是空的，样式要等宿主 `postMessage` 回来才填进去，所以每次都会先闪一帧没样式的 tab 条。CSS 是构建期就确定的静态串，没理由等运行时——`scripts/copy-assets.mjs` 改成构建时 bundle 出 `PANEL_CSS` 直接内联（99 KB），build 脚本从 `cp` 换成 `node scripts/copy-assets.mjs`。运行时那条 `msg.css` 保留做兜底，内容一致；`#shared-css` 仍在面板自身 `<style>` 之前，层叠顺序不变。
 - 0.9.10 — 悬停列上弹出数据点：每张折线图按月包进 `<g class="col">`，列里的 `<circle class="dot">` 默认 `r:0;opacity:0`，`:hover` 时 `r:3.6;opacity:1`，`transition` 用一条回弹曲线（`cubic-bezier(.34,1.56,.64,1)`）——纯 CSS 联动，没有 JS。双轴图同时给净资产线和同比虚线各一个点，颜色跟线一致。顺带修 `netWorthDualChart` 被改坏的一段（`.join('')` / `const last` / `const legend` 被吃掉）。
 - 0.9.9 — 修 y 轴刻度溢出：0.9.8 把左轴列宽写死 70px，「￥3,450.1 万」这种长刻度装不下就往左溢出到卡片外面。改成列宽由内容决定——`.yaxis` 里放一根不可见的 `<i class="ysizer">`（普通流、取最长那条刻度）把列宽顶出来，绝对定位的刻度只负责纵向对位，右轴同理（`padding` 左右对调）。顺带修掉 x 轴月份被 `esc()` 两次的双重转义（调用方和 `chartFrame` 各转一次），现在只在 `chartFrame` 里转一次。
 - 0.9.8 — 轴标签收到 10px（两根轴都是），左轴列宽 62→70px 容纳 `￥3,450.1 万` 这种长刻度；`.chart-scroll` 隐藏横向滚动条（`scrollbar-width:none` + `::-webkit-scrollbar{display:none}`），图照样能横向滚，只是不把滚动条摆出来占行高。
