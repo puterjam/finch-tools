@@ -283,7 +283,8 @@ table.det.liab td:first-child,table.det.liab th:first-child{white-space:nowrap}
 table.det th{text-align:left;color:var(--fg3);font-weight:570;padding:8px 9px;border-bottom:1px solid var(--line);
   position:sticky;top:0;background:var(--card);z-index:1}
 table.det td{padding:8px 9px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-table.det td.n{text-align:right;white-space:nowrap}
+/* 类名 .n 必须 th / td 一起给：只给 td 时表头还是左对齐，跟右对齐的数字对不上。 */
+table.det td.n,table.det th.n{text-align:right;white-space:nowrap}
 table.det tr:hover td{background:color-mix(in srgb,var(--accent) 3%,transparent)}
 /* ---- finch-ui 基础组件（class 逐条抄自 @finchtoys/ui 的 classes.ts，不另造规则）----
    Button: base + variant + size + round，尺寸 h-21/28/36、圆角走 --ui-radius-*。 */

@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.20 — 修表头与内容对不齐：CSS 只给 `table.det td.n` 设了 `text-align:right`，没有 `th.n` 的规则，所以资产明细、负债、逐月记录这些表里带 `class="n"` 的表头（账户/市值/环比/净申赎/市场损益…）还是左对齐，跟右对齐的数字错开。规则改成 `td.n, th.n` 一起给。逐个表对过 th / td 的 class，其余都一致。
 - 0.9.19 — 空态虚线框补上下外边距（`margin:12px 0`）。以前 `.empty/.state` 只有内边距，虚线边框会直接贴上下相邻卡片的边（覆盖度空态压在安全线三张卡上最明显）。
 - 0.9.18 — 负债新增 `original`（原始贷款额）。`principal` 一直是当前剩余本金，放款时借了多少没地方存，于是面板和报表的负债表多开一列「原始贷款」，顺带算出已还掉多少本金。老库 `ensureColumns` 补列；全部负债都没录原始额时这一列自动不开，不会多一个空列。滚期时 `original` 跟着 `...prev` 往下带。
 - 0.9.17 — 修 `patch` 会清空未传字段的坑：`final = {...old, ...draft}` 里 draft 的 `liabilities` 缺省是 `[]`、`passiveOverrides`/`cashflow` 缺省是 `undefined`，把 `old` 的值一起盖掉了。结果只 patch 一条资产就能把被动收入覆盖（租金、分红）和现金流静默清空，被动收入合计当场少一截。现在这三个字段都按「没传就沿用原值」处理，传了才整体替换。工具描述与 SKILL.md 同步写明。
