@@ -65,8 +65,10 @@ export interface Liability {
   monthly?: number;
   /** 已还期数 */
   paidPeriods?: number;
-  /** 总期数 */
+  /** 总期数：存全期（如房贷 360），不是剩余期数；剩余由 totalPeriods − paidPeriods 算 */
   totalPeriods?: number;
+  /** 还款方式，缺省等额本息。下月自动推算余额靠它选公式。 */
+  amort?: 'annuity' | 'linear' | 'interest-only';
   /** 剩余利息 */
   remainingInterest?: number;
   source?: string;

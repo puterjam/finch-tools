@@ -5,6 +5,7 @@ import { Store } from './store';
 import { syncAll, guessCode } from './sync';
 import type { Db } from './db';
 import { attribute, computeMetrics, fmt } from './metrics';
+import { monthDiff, rollForward } from './amort';
 import { renderBody, renderOnboarding, renderReport, CSS, PANEL_CSS } from './render';
 import { ICON_PACK, ICONS, iconRef } from './icons';
 import { renderMarket, renderMonth, renderOverview, renderTrack } from './tabs';
@@ -155,10 +156,12 @@ liquidity 口径：liquid=现金/理财/开放式基金，semi=有封闭期的�
                 rate: { type: 'number' },
                 monthly: { type: 'number' },
                 paidPeriods: { type: 'number' },
-                totalPeriods: { type: 'number' },
+                totalPeriods: { type: 'number', description: '总期数（全期，如房贷 360），不是剩余期数' },
+                amort: { type: 'string', enum: ['annuity', 'linear', 'interest-only'], description: '还款方式，缺省等额本息' },
                 remainingInterest: { type: 'number' },
               },
-              required: ['name', 'type', 'principal'],
+              // principal 可以不填：上期有期数参数的分期负债会按还款计划自动推算。
+              required: ['name', 'type'],
             },
           },
           cashflow: {
@@ -287,9 +290,32 @@ liquidity 口径：liquid=现金/理财/开放式基金，semi=有封闭期的�
                 sources: input.sources ?? old.sources,
               };
             }
+            // 分期负债自动滚期：本月没重填的那几笔，按上期参数推到本月。
+            // 下个月只报资产不用重报房贷，期数会自动从 108 变 109。
+            let rollNotes: string[] = [];
+            const prior = store.list().filter((m) => m < final.month);
+            if (prior.length) {
+              const lastMonth = prior[prior.length - 1];
+              const rolled = rollForward(
+                store.read(lastMonth).liabilities,
+                final.liabilities,
+                monthDiff(lastMonth, final.month),
+              );
+              final = { ...final, liabilities: rolled.liabilities };
+              rollNotes = rolled.notes;
+            }
+            // 推算不回来就直接报错，不能让缺 principal 的负债静默变成 NaN。
+            const noPrincipal = final.liabilities.filter((l) => l.principal == null).map((l) => l.name);
+            if (noPrincipal.length) {
+              return err(`负债缺 principal，且上期没有可推算的期数参数：${noPrincipal.join('、')}`);
+            }
             const file = store.write(final);
             hub.notify(final.month);
-            return text(`已写入 ${file}\n\n` + summarize(computeMetrics(final)));
+            return text(
+              `已写入 ${file}\n\n` +
+                summarize(computeMetrics(final)) +
+                (rollNotes.length ? '\n\n期数自动推算：\n' + rollNotes.map((n) => `· ${n}`).join('\n') : ''),
+            );
           }
           return err(`未知 action：${action}`);
         } catch (e) {

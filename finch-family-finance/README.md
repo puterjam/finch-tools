@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.12 — 分期负债会自动滚期。新增 `src/amort.ts`：等额本息（默认）/ 等额本金 / 先息后本三种还款方式的余额与剩余利息推算，`Liability` 加 `amort` 字段（库里 `ensureColumns` 补列）。保存新月份时，上期带 `totalPeriods`+`paidPeriods`+（`rate`或`monthly`）的负债若本月没被提及，就按还款计划自动滚 delta 期补上——下个月只报资产不用重报房贷，已还 108 期自己变 109。给了余额没给期数就只补期数；连余额都没给就全推算，推不出来直接报错不让它变 NaN。`principal` 从 inputSchema 的 required 里放出来。`totalPeriods` 口径明确为**全期**（360）而非剩余。面板「负债」表和 HTML 报表新增的「负债明细」共用 `liabilityTable()`，多出「期数（已还/总 · 剩）」和「剩余利息」两列。
 - 0.9.11 — 修开面板首帧裸奔：`dist/dashboard.html` 里 `<style id="shared-css">` 原本是空的，样式要等宿主 `postMessage` 回来才填进去，所以每次都会先闪一帧没样式的 tab 条。CSS 是构建期就确定的静态串，没理由等运行时——`scripts/copy-assets.mjs` 改成构建时 bundle 出 `PANEL_CSS` 直接内联（99 KB），build 脚本从 `cp` 换成 `node scripts/copy-assets.mjs`。运行时那条 `msg.css` 保留做兜底，内容一致；`#shared-css` 仍在面板自身 `<style>` 之前，层叠顺序不变。
 - 0.9.10 — 悬停列上弹出数据点：每张折线图按月包进 `<g class="col">`，列里的 `<circle class="dot">` 默认 `r:0;opacity:0`，`:hover` 时 `r:3.6;opacity:1`，`transition` 用一条回弹曲线（`cubic-bezier(.34,1.56,.64,1)`）——纯 CSS 联动，没有 JS。双轴图同时给净资产线和同比虚线各一个点，颜色跟线一致。顺带修 `netWorthDualChart` 被改坏的一段（`.join('')` / `const last` / `const legend` 被吃掉）。
 - 0.9.9 — 修 y 轴刻度溢出：0.9.8 把左轴列宽写死 70px，「￥3,450.1 万」这种长刻度装不下就往左溢出到卡片外面。改成列宽由内容决定——`.yaxis` 里放一根不可见的 `<i class="ysizer">`（普通流、取最长那条刻度）把列宽顶出来，绝对定位的刻度只负责纵向对位，右轴同理（`padding` 左右对调）。顺带修掉 x 轴月份被 `esc()` 两次的双重转义（调用方和 `chartFrame` 各转一次），现在只在 `chartFrame` 里转一次。

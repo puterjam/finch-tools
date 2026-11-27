@@ -6,6 +6,7 @@ import { inlineIcon } from './icons';
 // finch-ui 的预编译样式（Tailwind v4，无 @import）。只当 devDependency 用来取样式，
 // 不把 React 组件打进包。只给小程序面板用；HTML 报表是独立成品文件，保持自己的一套。
 import FINCH_UI_CSS from '@finchtoys/ui/style.css';
+import { remainingInterest, remainingPeriods } from './amort';
 
 export const CSS = `
 :root{
@@ -478,6 +479,28 @@ export function allocationChart(m: Metrics): string {
     .filter((c) => c.value > 0)
     .map((c) => ({ label: `${c.label} ${fmt.wan(c.value)}`, value: c.value, color: CLASS_COLORS[c.cls] }));
   return pieChart(items, { donut: true, size: 340 });
+}
+
+/** 负债明细表：除了本金/利率/月供，把期数（已还/总 · 剩）和剩余利息也摆出来。
+ *  面板的「负债」区和 HTML 报表的「负债明细」共用这一份，两边不会说两套话。 */
+export function liabilityTable(snap: Snapshot): string {
+  if (!snap.liabilities?.length) return emptyState('本月没有登记负债。', '无负债');
+  const rows = snap.liabilities
+    .map((l) => {
+      const left = remainingPeriods(l);
+      const term =
+        l.paidPeriods != null && l.totalPeriods
+          ? `${l.paidPeriods}/${l.totalPeriods}${left ? ` · 剩 ${left}` : ''}`
+          : '—';
+      const ri = l.remainingInterest ?? remainingInterest(l);
+      return `<tr><td>${esc(l.name)}</td><td class="n">${fmt.yuan(l.principal)}</td><td class="n">${
+        l.rate ? fmt.pct(l.rate * 100) : '—'
+      }</td><td class="n">${l.monthly ? fmt.yuan(l.monthly) : '—'}</td><td class="n">${term}</td><td class="n">${
+        ri != null ? fmt.wan(ri) : '—'
+      }</td></tr>`;
+    })
+    .join('');
+  return `<div class="table-wrap"><table class="det"><thead><tr><th>项目</th><th class="n">本金</th><th class="n">利率</th><th class="n">月供</th><th class="n">期数</th><th class="n">剩余利息</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 export function classTable(m: Metrics): string {
@@ -1050,6 +1073,7 @@ ${section('净资产趋势与同比收益率', netWorthDualChart(net, yoy), `${s
 ${section('资产结构', allocationChart(m), `合计 ${fmt.wan(m.totalAssets)}`)}
 <div class="two">
 ${section('分类明细', classTable(m), '金额与占比')}
+${section('负债明细', liabilityTable(snap), '本金、利率、月供与期数')}
 ${section('流动性分层', liquidityCard(m), `灵活资金池 ${fmt.wan(m.liquidPool)}`)}
 </div>
 <div class="two">

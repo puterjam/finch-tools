@@ -124,6 +124,8 @@ export class Db {
     // CREATE TABLE IF NOT EXISTS 不会给已存在的库补列：老库在这里逐条加新字段
     this.ensureColumns('asset_values', { fx: 'REAL' });
     this.ensureColumns('assets', { code: 'TEXT' });
+    // 负债的还款方式：老库没这一列，期数推算是后加的，缺列时补上。
+    this.ensureColumns('liabilities', { amort: 'TEXT' });
   }
 
   /** 幂等补列：PRAGMA 里没有才 ALTER，加过的库再启动是空操作 */
@@ -205,6 +207,7 @@ export class Db {
         monthly: l.monthly ?? undefined,
         paidPeriods: l.paidPeriods ?? undefined,
         totalPeriods: l.totalPeriods ?? undefined,
+        amort: (l.amort ?? undefined) as Liability['amort'],
         remainingInterest: l.remainingInterest ?? undefined,
         confirmed: l.confirmed == null ? undefined : !!l.confirmed,
       })),
@@ -271,8 +274,8 @@ export class Db {
 
       this.db.prepare('DELETE FROM liabilities WHERE month=?').run(snap.month);
       const insLiab = this.db.prepare(
-        `INSERT INTO liabilities(month,name,type,principal,rate,monthly,paidPeriods,totalPeriods,remainingInterest,confirmed)
-         VALUES(?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO liabilities(month,name,type,principal,rate,monthly,paidPeriods,totalPeriods,remainingInterest,confirmed,amort)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
       );
       for (const l of snap.liabilities) {
         insLiab.run(
@@ -286,6 +289,7 @@ export class Db {
           l.totalPeriods ?? null,
           l.remainingInterest ?? null,
           l.confirmed == null ? null : l.confirmed ? 1 : 0,
+          l.amort ?? null,
         );
       }
       this.db.exec('COMMIT');
@@ -449,6 +453,7 @@ interface RawLiabRow {
   paidPeriods: number | null;
   totalPeriods: number | null;
   remainingInterest: number | null;
+  amort: string | null;
   confirmed: number | null;
 }
 

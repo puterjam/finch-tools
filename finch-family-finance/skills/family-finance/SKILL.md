@@ -47,7 +47,17 @@ metadata:
 
 `liquidity` 只有三个值：`liquid` / `semi` / `locked`（现金理财=灵活，有封闭期的=semi，股票保险房产=locked）。
 
-**负债不进 assets**，走 `liabilities`：`{name, type, principal, rate?, monthly?, paidPeriods?, totalPeriods?, remainingInterest?}`，`type` 取 `mortgage`（房贷）/ `carloan`（车贷）/ `credit`（信用贷）/ `other`。`principal` 填**剩余本金**，不是原始贷款额。
+**负债不进 assets**，走 `liabilities`：`{name, type, principal, rate?, monthly?, paidPeriods?, totalPeriods?, amort?, remainingInterest?}`，`type` 取 `mortgage`（房贷）/ `carloan`（车贷）/ `credit`（信用贷）/ `other`。`principal` 填**剩余本金**，不是原始贷款额。
+
+**期数口径**：`totalPeriods` 存**全期**（30 年房贷就是 360），`paidPeriods` 存**已还期数**，剩余期数是两者相减，不要把剩余数填进 `totalPeriods`。`amort` 是还款方式：`annuity`（等额本息，默认）/ `linear`（等额本金）/ `interest-only`（先息后本）。
+
+**分期负债会自动滚期**：只要上期这条负债有 `totalPeriods` + `paidPeriods` + （`rate` 或 `monthly`），保存新月份时：
+
+- 本月完全没提这笔 → 自动按还款计划滚到本月（余额、已还期数、剩余利息都算好），**下个月只报资产不用重报房贷**；
+- 本月给了 `principal` 但没给 `paidPeriods` → 余额用你给的，期数自动 +delta；
+- 本月连 `principal` 都没给 → 全按推算（所以上期得有期数参数，否则直接报错）。
+
+提前还款、改利率、结清这类变动照实显式传，用户输入永远优先于推算。
 
 ## 2.5 每条资产的其它字段
 

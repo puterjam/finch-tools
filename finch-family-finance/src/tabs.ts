@@ -2,7 +2,7 @@
 import { CLASS_LABELS, CLASS_ORDER, LIQUIDITY_LABELS, NATURE_LABELS } from './types';
 import type { AssetClass, Snapshot } from './types';
 import { attribute, computeMetrics, fmt, type Metrics } from './metrics';
-import { CLASS_COLORS, coverageCard, emptyState, healthCard, heroStats, kpiCard, liquidityCard, multiLineChart, netWorthDualChart, origTip, passiveTable, pieChart, safetyCard, section, dataNotes } from './render';
+import { CLASS_COLORS, coverageCard, emptyState, healthCard, heroStats, kpiCard, liabilityTable, liquidityCard, multiLineChart, netWorthDualChart, origTip, passiveTable, pieChart, safetyCard, section, dataNotes } from './render';
 import { CLASS_ICON, inlineIcon } from './icons';
 import type { Db } from './db';
 
@@ -165,10 +165,6 @@ export function renderMonth(db: Db, snap: Snapshot): string {
     })
     .join('');
 
-  const liab = snap.liabilities
-    .map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${fmt.yuan(l.principal)}</td><td class="n">${l.rate ? fmt.pct(l.rate * 100) : '—'}</td><td class="n">${l.monthly ? fmt.yuan(l.monthly) : '—'}</td></tr>`)
-    .join('');
-
   const cf = snap.cashflow;
   // 五个大数（总资产/总负债/净资产/灵活资金池/被动收入）概览 tab 已经摆过一遍，
   // 月度明细不重复：这里每条资产都有市值与环比，合计再摆一次只是占掉首屏。
@@ -177,7 +173,7 @@ ${dataNotes(m.warnings)}
 ${section('资产明细', `<div class="table-wrap"><table class="det"><thead><tr><th>类型</th><th>项目</th><th class="n">账户</th><th class="n">市值</th><th class="n">环比</th><th class="n">净申赎</th><th class="n">市场损益</th></tr></thead>
 <tbody>${body}</tbody></table></div>`, `${snap.month} · ${snap.assets.length} 条${prev ? ' · 含环比' : ' · 无上月可比'}`)}
 <div class="two">
-${section('负债', `<div class="table-wrap"><table class="det"><thead><tr><th>项目</th><th class="n">本金</th><th class="n">利率</th><th class="n">月供</th></tr></thead><tbody>${liab}</tbody></table></div>`, '本金、利率与月供')}
+${section('负债', liabilityTable(snap), '本金、利率、月供与期数')}
 ${section('被动收入', passiveTable(m), `${fmt.wan(m.passive.annual)}/年`)}
 </div>
 ${section('覆盖度与安全线', coverageCard(m) + safetyCard(m), '被动收入覆盖与房贷压力测试')}
