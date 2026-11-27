@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.14 — `sync` 新增 `action=close` + `date`，取指定日期的历史收盘价，补录月份不再拿今天的价凑月结。港股/A股走腾讯日 K（`fqkline`，A股键名是 `qfqday`、港股是 `day`，两个都接），美股走 Yahoo 历史（腾讯美股日 K 要带交易所后缀 `usNIO.N`，我们存的是 `usNIO`，对不上）。取该日或之前最近一个交易日（10-31 是周六会回落到 10-30），结果按实际交易日写进 `prices` 表。实测 hk00700 / sh600519 / usNIO 三个市场 2026-10-31 都能取到。
 - 0.9.13 — 负债表不再挤成一列竖字：0.9.12 把它塞进 `.two` 半宽栅格，六列（项目/本金/利率/月供/期数/剩余利息）分不下，贷款项目名被拆成一行一个字。负债（面板）和负债明细（报表）都改成整行宽，另加 `table.det.liab` 首列 `white-space:nowrap`，名字宁可撑出横向滚动也不逐字断行。
 - 0.9.12 — 分期负债会自动滚期。新增 `src/amort.ts`：等额本息（默认）/ 等额本金 / 先息后本三种还款方式的余额与剩余利息推算，`Liability` 加 `amort` 字段（库里 `ensureColumns` 补列）。保存新月份时，上期带 `totalPeriods`+`paidPeriods`+（`rate`或`monthly`）的负债若本月没被提及，就按还款计划自动滚 delta 期补上——下个月只报资产不用重报房贷，已还 108 期自己变 109。给了余额没给期数就只补期数；连余额都没给就全推算，推不出来直接报错不让它变 NaN。`principal` 从 inputSchema 的 required 里放出来。`totalPeriods` 口径明确为**全期**（360）而非剩余。面板「负债」表和 HTML 报表新增的「负债明细」共用 `liabilityTable()`，多出「期数（已还/总 · 剩）」和「剩余利息」两列。
 - 0.9.11 — 修开面板首帧裸奔：`dist/dashboard.html` 里 `<style id="shared-css">` 原本是空的，样式要等宿主 `postMessage` 回来才填进去，所以每次都会先闪一帧没样式的 tab 条。CSS 是构建期就确定的静态串，没理由等运行时——`scripts/copy-assets.mjs` 改成构建时 bundle 出 `PANEL_CSS` 直接内联（99 KB），build 脚本从 `cp` 换成 `node scripts/copy-assets.mjs`。运行时那条 `msg.css` 保留做兜底，内容一致；`#shared-css` 仍在面板自身 `<style>` 之前，层叠顺序不变。

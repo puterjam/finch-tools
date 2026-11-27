@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type * as finch from 'finch';
 import { Store } from './store';
-import { syncAll, guessCode } from './sync';
+import { syncAll, syncClose, guessCode } from './sync';
 import type { Db } from './db';
 import { attribute, computeMetrics, fmt } from './metrics';
 import { monthDiff, rollForward } from './amort';
@@ -403,12 +403,16 @@ function registerSyncTool(ctx: finch.MiniToolContext, hub: PanelHub) {
     ctx.tools.register({
       name: 'family_finance_sync',
       title: '同步行情',
-      description: '同步外部行情到数据库。action: fx=只拉汇率；prices=拉汇率+股价；list=看当前库里的汇率与股价。股价代码用腾讯格式（hk00700 / usNIO），不传则自动从股票类资产名里推。汇价影响所有外币资产折算，股价影响持仓估值。',
+      description: '同步外部行情到数据库。action: fx=只拉汇率；prices=拉汇率+当下股价；close=拉指定日期的历史收盘价（补录某个月用）；list=看当前库里的汇率与股价。股价代码用腾讯格式（hk00700 / usNIO），不传则自动从股票类资产名里推。汇价影响所有外币资产折算，股价影响持仓估值。',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['fx', 'prices', 'list'] },
+          action: { type: 'string', enum: ['fx', 'prices', 'close', 'list'] },
           codes: { type: 'array', items: { type: 'string' }, description: '腾讯格式行情代码，如 hk00700、usNIO' },
+          date: {
+            type: 'string',
+            description: 'action=close 必填：YYYY-MM-DD，取该日或之前最近一个交易日的收盘价（一般传那个月的 asOf）',
+          },
           dividends: {
             type: 'array',
             items: {
@@ -442,6 +446,23 @@ function registerSyncTool(ctx: finch.MiniToolContext, hub: PanelHub) {
           lines.push('每股分红：');
           for (const d of db.listDividends()) lines.push(`  ${d.symbol} ${d.dps} ${d.currency}${d.note ? `  (${d.note})` : ''}`);
           if (!lines.length) return text('行情表是空的，先跑一次 sync。');
+          return text(lines.join('\n'));
+        }
+
+        // 历史收盘价：补录某个月时拿真实月末价，不用今天的价回头算。
+        if (action === 'close') {
+          const date = String(input.date ?? '');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return err('action=close 需要 date（YYYY-MM-DD），一般传那个月的 asOf 或月末');
+          const manual = Array.isArray(input.codes) ? input.codes.map(String).filter(Boolean) : [];
+          const planned = manual.length ? { codes: manual, skipped: [] as string[] } : codesForSync(db);
+          const codes = manual.length ? manual : planned.codes;
+          if (!codes.length) return err('没有可取收盘价的代码：传 codes，或先给股票资产补上 code');
+          const r = await syncClose(db, codes, date);
+          if (r.closes.length) hub.notify('');
+          const lines = [`${date} 收盘价：`];
+          for (const c of r.closes) lines.push(`  ${c.symbol} ${c.name} ${c.close} ${c.currency}  交易日 ${c.date}  (${c.source})`);
+          lines.push(`共 ${r.closes.length} 条（请求 ${codes.length} 个）`);
+          if (r.errors.length) lines.push(`⚠ ${r.errors.join('；')}`);
           return text(lines.join('\n'));
         }
 

@@ -12,7 +12,7 @@ metadata:
 | 工具 | 用途 |
 | --- | --- |
 | `family_finance_snapshot` | 读写月度快照（`action`: list / get / metrics / save / patch / remove / compare / validate） |
-| `family_finance_sync` | 拉汇率与股价（`action`: fx / prices / list），**只在用户明确要求时调用** |
+| `family_finance_sync` | 拉汇率与股价（`action`: fx / prices / close / list），**只在用户明确要求时调用** |
 | `family_finance_report` | 生成并打开 HTML 报表（`action`: html / path） |
 
 数据存在 SQLite（小程序私有目录），面板只读展示，改数据只能走这些工具。
@@ -134,6 +134,9 @@ metadata:
 - 股价只抓**股票类资产**，优先用资产上的 `code`，没填才按名字兜底猜；
 - 工具返回会写明「没有可同步的代码 / 请求了 N 个一条都没返回 / 抓到 N 条」，别把 0 条当成网络坏了；
 - **每股分红不联网抓**：只能由 `family_finance_sync` 的 `dividends` 入参人工写入（用户提供或财报口径），同步行情本身不会带出来。
+
+- **历史收盘价走 `action=close` + `date`**：补录或晚录某个月时，别拿今天的股价当那个月的市值。`family_finance_sync action=close date=2026-10-31` 会取该日（或之前最近交易日，周末自动回落）的收盘价：港股/A股走腾讯日 K，美股走 Yahoo 历史。拿返回的收盘价去算 `valueCny`，月结才对得上真实月末。
+- 快照存的是**录入时点**的 `qty`/`price`/`fx`/`valueCny`，不会拿今天的价回头改历史；但也别重新 `sync` 完又去 `save` 同一个旧月份，那会把当时的价覆盖掉。
 
 **只在用户明确说"同步行情/更新汇率股价"时调用**。它会覆盖库里的最新行情、影响之后所有外币折算展示，不要为了"数据更准"主动跑。`action=list` 只是看现有数据，安全。
 

@@ -115,6 +115,92 @@ export async function syncAll(db: Db, codes: string[], yahooFallback: string[] =
   return res;
 }
 
+/** 历史收盘价：补录某个月时，取该日（或之前最近一个交易日）的收盘价，
+ *  而不是现在的价。月结偏差就是这么来的——录入时点 ≠ 月末时点。 */
+export interface CloseResult {
+  symbol: string;
+  name: string;
+  close: number;
+  currency: string;
+  /** 实际取到的那个交易日，和请求的日期不一定相同（周末 / 停牌） */
+  date: string;
+  source: string;
+}
+
+/** 腾讯日 K：港股返回 day，A 股带 qfq 时返回 qfqday，两个都接。 */
+async function fetchTencentClose(code: string, date: string): Promise<CloseResult> {
+  const start = `${date.slice(0, 7)}-01`;
+  const j = JSON.parse(
+    await get(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,${start},${date},40,qfq`),
+  ) as { data?: Record<string, { day?: string[][]; qfqday?: string[][] }> };
+  const node = j.data?.[code];
+  const rows = (node?.qfqday ?? node?.day ?? []).filter((r) => r[0] <= date);
+  const last = rows[rows.length - 1];
+  if (!last) throw new Error('日 K 没有该日或之前的数据');
+  return {
+    symbol: code,
+    name: code,
+    close: Number(last[2]),
+    currency: code.startsWith('hk') ? 'HKD' : 'CNY',
+    date: last[0],
+    source: 'tencent-kline',
+  };
+}
+
+/** 美股腾讯日 K 要带交易所后缀（usNIO.N），我们存的是 usNIO，所以美股走 Yahoo 历史。 */
+async function fetchYahooClose(code: string, date: string): Promise<CloseResult> {
+  const sym = code.replace(/^us/i, '');
+  const p2 = Math.floor(new Date(`${date}T23:59:59Z`).getTime() / 1000) + 86400;
+  const p1 = p2 - 60 * 86400;
+  const j = JSON.parse(
+    await get(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?period1=${p1}&period2=${p2}&interval=1d`,
+      10000,
+    ),
+  ) as {
+    chart?: {
+      result?: { meta?: { currency?: string; symbol?: string }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }[];
+    };
+  };
+  const r = j.chart?.result?.[0];
+  const ts = r?.timestamp ?? [];
+  const closes = r?.indicators?.quote?.[0]?.close ?? [];
+  let idx = -1;
+  for (let i = 0; i < ts.length; i++) {
+    if (new Date(ts[i] * 1000).toISOString().slice(0, 10) <= date) idx = i;
+  }
+  const close = idx >= 0 ? closes[idx] : null;
+  if (!close) throw new Error('Yahoo 没有该日或之前的数据');
+  return {
+    symbol: code,
+    name: r?.meta?.symbol ?? sym,
+    close,
+    currency: r?.meta?.currency ?? 'USD',
+    date: new Date(ts[idx] * 1000).toISOString().slice(0, 10),
+    source: 'yahoo-history',
+  };
+}
+
+/** 按代码前缀选数据源，逐个取历史收盘价；取到的写进 prices 表（按实际交易日）。 */
+export async function syncClose(
+  db: Db,
+  codes: string[],
+  date: string,
+): Promise<{ closes: CloseResult[]; errors: string[] }> {
+  const closes: CloseResult[] = [];
+  const errors: string[] = [];
+  for (const code of codes) {
+    try {
+      const r = /^us/i.test(code) ? await fetchYahooClose(code, date) : await fetchTencentClose(code, date);
+      db.savePrice(r.date, r.symbol, r.name, r.currency, r.close, r.source);
+      closes.push(r);
+    } catch (e) {
+      errors.push(`${code} 取 ${date} 收盘价失败：${(e as Error).message}`);
+    }
+  }
+  return { closes, errors };
+}
+
 /** 从资产名里猜腾讯行情代码（只在资产没有显式 `code` 时兜底）。
  *  认这两种写法：
  *    - 显式带市场前缀：hk00700 / usNIO / sh600519 / sz000001（大小写都行）
