@@ -253,6 +253,12 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 /* 悬停提示：曲线图逐月热区 + 跟随鼠标的气泡 */
 .hz{fill:transparent;pointer-events:all;cursor:crosshair}
 .hz:hover{fill:var(--accent);fill-opacity:.055}
+/* 悬停列上的圆点：默认 r=0 藏起来，鼠标进这一列就弹出、离开缩回去。
+   r 在 Chromium 里是可动画的 CSS 属性，配一条回弹曲线就是“动画显示/隐藏”；
+   圆点必须和 rect 同在一个 <g class="col"> 里，纯 CSS 联动，不用 JS。 */
+.col .dot{r:0;opacity:0;fill:var(--c);stroke:var(--bg2);stroke-width:2;pointer-events:none;
+  transition:r .2s cubic-bezier(.34,1.56,.64,1),opacity .12s ease}
+.col:hover .dot{r:3.6;opacity:1}
 .hzz{cursor:pointer;transition:opacity .16s ease,filter .16s ease;transform-origin:center}
 .hzz:hover,.hzz:focus{opacity:.82;filter:brightness(1.06);outline:none}
 #tip{position:fixed;z-index:99;pointer-events:none;background:color-mix(in srgb,var(--bg2) 94%,transparent);color:var(--fg);
@@ -662,7 +668,10 @@ export function netWorthChart(series: { month: string; net: number }[]): string 
         rows.push(`去年同期:${fmt.wan(prev)}`);
         if (prev) rows.push(`同比:${((s.net - prev) / prev * 100).toFixed(1)}%`);
       }
-      return `<rect class="hz" x="${(x(i) - colw / 2).toFixed(1)}" y="${pad.t}" width="${colw.toFixed(1)}" height="${H - pad.t - pad.b}"${tipAttr(s.month, rows)}/>`;
+      return hoverCol(
+        `<rect class="hz" x="${(x(i) - colw / 2).toFixed(1)}" y="${pad.t}" width="${colw.toFixed(1)}" height="${H - pad.t - pad.b}"${tipAttr(s.month, rows)}/>`,
+        [{ cx: x(i), cy: y(s.net), color: 'var(--accent)' }],
+      );
     })
     .join('');
   const last = series[series.length - 1];
@@ -683,6 +692,14 @@ ${grid}<polygon points="${area}" fill="url(#net-area)"/>${ref}
 ${hover}<circle cx="${x(series.length - 1)}" cy="${y(last.net)}" r="4.5" fill="var(--accent)" stroke="var(--bg2)" stroke-width="2" pointer-events="none"/>
 </svg>`,
   });
+}
+
+/** 悬停列：rect 负责 tooltip 和高亮带，圆点默认藏起来，:hover 时弹出。
+ *  两者必须包在同一个 <g class="col"> 里，CSS 的 .col:hover .dot 才能联动。 */
+function hoverCol(rect: string, dots: { cx: number; cy: number; color: string }[]) {
+  return `<g class="col">${rect}${dots
+    .map((d) => `<circle class="dot" cx="${d.cx.toFixed(1)}" cy="${d.cy.toFixed(1)}" style="--c:${d.color}"/>`)
+    .join('')}</g>`;
 }
 
 /** 图表外框：y 轴固定在滚动区外，x 轴在滚动区内跟着横向滚动。
@@ -786,7 +803,14 @@ export function netWorthDualChart(
       if (i >= 12) rows.push(`去年同期:${fmt.wan(series[i - 12].value)}`);
       const g = yoyMap.get(s.month);
       if (g != null) rows.push(`同比收益率:${g >= 0 ? '+' : ''}${g.toFixed(1)}%`);
-      return `<rect class="hz" x="${(x(i) - colw / 2).toFixed(1)}" y="${pad.t}" width="${colw.toFixed(1)}" height="${H - pad.t - pad.b}"${tipAttr(s.month, rows)}/>`;
+      return hoverCol(
+        `<rect class="hz" x="${(x(i) - colw / 2).toFixed(1)}" y="${pad.t}" width="${colw.toFixed(1)}" height="${H - pad.t - pad.b}"${tipAttr(s.month, rows)}/>`,
+        [
+          { cx: x(i), cy: yN(s.value), color: 'var(--accent)' },
+          // 同比虚线也挂一个，颜色跟线一致；没有同比数据的那几个月不画。
+          ...(g != null ? [{ cx: x(i), cy: yV(g), color: '#f59e0b' }] : []),
+        ],
+      );
     })
     .join('');
   const last = series[series.length - 1];
@@ -968,7 +992,15 @@ export function multiLineChart(
           return p ? `${s.label}:${fmtv(p.value)}` : '';
         })
         .filter(Boolean);
-      return `<rect class="hz" x="${(x(i) - colw / 2).toFixed(1)}" y="${pad.t}" width="${colw.toFixed(1)}" height="${H - pad.t - pad.b}"${tipAttr(m, rows)}/>`;
+      return hoverCol(
+        `<rect class="hz" x="${(x(i) - colw / 2).toFixed(1)}" y="${pad.t}" width="${colw.toFixed(1)}" height="${H - pad.t - pad.b}"${tipAttr(m, rows)}/>`,
+        series
+          .map((s) => {
+            const p = s.points.find((q) => q.month === m);
+            return p ? { cx: x(i), cy: y(p.value), color: s.color } : null;
+          })
+          .filter((d): d is { cx: number; cy: number; color: string } => d !== null),
+      );
     })
     .join('');
 
