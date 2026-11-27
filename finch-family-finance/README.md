@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.9 — 修 y 轴刻度溢出：0.9.8 把左轴列宽写死 70px，「￥3,450.1 万」这种长刻度装不下就往左溢出到卡片外面。改成列宽由内容决定——`.yaxis` 里放一根不可见的 `<i class="ysizer">`（普通流、取最长那条刻度）把列宽顶出来，绝对定位的刻度只负责纵向对位，右轴同理（`padding` 左右对调）。顺带修掉 x 轴月份被 `esc()` 两次的双重转义（调用方和 `chartFrame` 各转一次），现在只在 `chartFrame` 里转一次。
 - 0.9.8 — 轴标签收到 10px（两根轴都是），左轴列宽 62→70px 容纳 `￥3,450.1 万` 这种长刻度；`.chart-scroll` 隐藏横向滚动条（`scrollbar-width:none` + `::-webkit-scrollbar{display:none}`），图照样能横向滚，只是不把滚动条摆出来占行高。
 - 0.9.7 — 图表轴标签改走 HTML 层，固定 12px / font-weight 500：根因是 `.pie svg{width:100%}` 配 `viewBox`，SVG 等比缩放会把 `<text font-size="12">` 一起放大，宽面板上轴字能到 20 多 px。现在 y 轴（含双轴图的右轴）渲染成滚动区**外面**的 HTML 列，横向滚动时钉住不动；x 轴在滚动区**里面**跟着图一起滚；坐标一律用 viewBox 像素换算成百分比，SVG 怎么缩放都对得齐网格线。图例移到 `.chart-block` 根下——放进 flex 行会把 y 轴列撑高、刻度按 SVG 高度换算的百分比就全错位。`netWorthChart` / `netWorthDualChart` / `multiLineChart` 三张图一起改，`pad.l` 从 74–82 收到 12（轴不占 SVG 内部空间了）。
 - 0.9.6 — 月度明细不再重复概览那五个大数（总资产 / 总负债 / 净资产 / 灵活资金池 / 被动收入）：`renderMonth` 去掉 `heroStats(m)`，首屏直接进「资产明细」表——那张表本来每条都有市值与环比，合计再摆一遍只占掉首屏。概览 tab 与 HTML 报表（`renderBody`）照旧保留大数。

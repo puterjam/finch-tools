@@ -157,8 +157,11 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 /* 图例必须在 .chart-wrap 外面：y 轴列靠 align-items:stretch 拿到和 SVG 一样高，
    刻度是按 SVG 高度换算的百分比，图例一旦放进这一行，列就被撑高、刻度全部错位。 */
 .chart-block>.legend{padding-top:10px;border-top:1px solid var(--line)}
-.yaxis{position:relative;flex:0 0 auto;width:70px;pointer-events:none}
-.yaxis.right{width:44px}
+/* 列宽不能写死：写 70px 时「￥3,450.1 万」这种长刻度装不下，会往左溢出到卡片外面。
+   用一根不可见的 ysizer（普通流里、取最长那条刻度）把列宽顶出来，绝对定位的刻度只负责纵向对位。 */
+.yaxis{position:relative;flex:0 0 auto;pointer-events:none}
+.yaxis i.ysizer{visibility:hidden;display:block;white-space:nowrap;font-size:10px;font-weight:500;padding-right:10px;font-variant-numeric:tabular-nums}
+.yaxis.right i.ysizer{padding-right:0;padding-left:10px}
 .yaxis span{position:absolute;right:10px;transform:translateY(-50%);font-size:10px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .yaxis.right span{right:auto;left:10px}
 .chart-scroll{flex:1 1 auto;min-width:0}
@@ -643,7 +646,7 @@ export function netWorthChart(series: { month: string; net: number }[]): string 
   const labels = series
     .map((s, i) =>
       i % step === 0 || i === series.length - 1
-        ? { at: x(i), text: esc(s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/')) }
+        ? { at: x(i), text: s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/') }
         : null,
     )
     .filter((v): v is { at: number; text: string } => v !== null);
@@ -697,7 +700,9 @@ export function chartFrame(o: {
   const pct = (v: number, total: number) => `${((v / total) * 100).toFixed(3)}%`;
   const axis = (items: { at: number; text: string }[] | undefined, right = false) =>
     items?.length
-      ? `<div class="yaxis${right ? ' right' : ''}">${items
+      ? `<div class="yaxis${right ? ' right' : ''}"><i class="ysizer">${esc(
+          items.reduce((a, b) => (b.text.length > a.text.length ? b : a)).text,
+        )}</i>${items
           .map((it) => `<span style="top:${pct(it.at, o.H)}">${esc(it.text)}</span>`)
           .join('')}</div>`
       : '';
@@ -757,7 +762,7 @@ export function netWorthDualChart(
   const labels = series
     .map((s, i) =>
       i % step === 0 || i === series.length - 1
-        ? { at: x(i), text: esc(s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/')) }
+        ? { at: x(i), text: s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/') }
         : null,
     )
     .filter((v): v is { at: number; text: string } => v !== null);
@@ -924,7 +929,7 @@ export function multiLineChart(
   const labels = months
     .map((m, i) =>
       i % step === 0 || i === months.length - 1
-        ? { at: x(i), text: esc(m.slice(2).replace('-', '/')) }
+        ? { at: x(i), text: m.slice(2).replace('-', '/') }
         : null,
     )
     .filter((v): v is { at: number; text: string } => v !== null);
