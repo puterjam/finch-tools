@@ -187,7 +187,7 @@ metadata:
   "qty": 1000, "unit": "HKD", "price": 350, "valueCny": 297500 } ] }
 ```
 
-patch 按 `name` 匹配，只覆盖这一条；其它资产、负债、收支都不动。**别用 save**。
+patch 按 `name` 匹配，只覆盖这一条；其它资产不动。**负债、被动收入覆盖、收支、note 只要不传就保持原值**（传了 `liabilities` / `passiveOverrides` 则是整体替换，不是追加），所以改资产时别顺手传空数组。**别用 save**。
 
 ### 例 3：补一条外币现金
 

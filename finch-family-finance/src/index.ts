@@ -100,7 +100,7 @@ action:
   get      — 读取某月快照原文（需要 month）
   metrics  — 输出某月的派生指标：净资产、灵活资金池、被动收入覆盖度、房贷安全线、集中度（需要 month）
   save     — 写入或覆盖某月快照（需要 month、asOf、assets；可选 liabilities、cashflow、passiveOverrides、note、sources）
-  patch    — 只替换某月快照里的部分资产（需要 month、assets，按 name 匹配覆盖）
+  patch    — 只替换某月快照里的部分资产（需要 month、assets，按 name 匹配覆盖）；未传的 liabilities / passiveOverrides / cashflow / note 沿用原值，不会被清空
   remove   — 删除某月快照（移入 .trash，需要 month）
   compare  — 对比两个月并做净值变动归因（需要 month、prev）
   validate — 校验一份草稿数据但不落库（参数同 save）
@@ -285,6 +285,12 @@ liquidity 口径：liquid=现金/理财/开放式基金，semi=有封闭期的�
                 ...old,
                 ...draft,
                 assets: merged,
+                // patch 只改传进来的字段，没传的沿用原值。以前 liabilities /
+                // passiveOverrides / cashflow 会被 draft 里的空值盖掉：
+                // 只改一条资产就能把被动收入覆盖和现金流清空。
+                liabilities: Array.isArray(input.liabilities) ? draft.liabilities : old.liabilities,
+                passiveOverrides: input.passiveOverrides ?? old.passiveOverrides,
+                cashflow: input.cashflow ?? old.cashflow,
                 // patch 只改传入的部分，没传 note / sources 就沿用原来的
                 note: input.note ?? old.note,
                 sources: input.sources ?? old.sources,

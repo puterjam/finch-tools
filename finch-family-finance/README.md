@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.17 — 修 `patch` 会清空未传字段的坑：`final = {...old, ...draft}` 里 draft 的 `liabilities` 缺省是 `[]`、`passiveOverrides`/`cashflow` 缺省是 `undefined`，把 `old` 的值一起盖掉了。结果只 patch 一条资产就能把被动收入覆盖（租金、分红）和现金流静默清空，被动收入合计当场少一截。现在这三个字段都按「没传就沿用原值」处理，传了才整体替换。工具描述与 SKILL.md 同步写明。
 - 0.9.16 — 修月份选择器点年份就关弹框：`renderPicker()` 用 `innerHTML=''` 重建年份按钮，被点的那个节点当场脱离 DOM，冒泡到文档的外点检测 `!mp.contains(e.target)` 于是误判成「点了外面」。年份按钮加 `e.stopPropagation()`，外点检测也补上 `document.contains(e.target)`，任何子控件自重建都不再误关。
 - 0.9.15 — 隐私遮罩收窄到只遮金额。以前闭眼是无差别把所有数字换成 `----`，把月份、条数、门牌房号、贷款期数这些一起盖掉了。现在 `isMoney()` 按上下文判断：前面贴 `¥￥$`、后面跟 `万/亿`/币种代码/`/月``/年`、或自身是千分位+两位小数的写法才算钱。股数、期数、百分比、汇率都放行。
 - 0.9.14 — `sync` 新增 `action=close` + `date`，取指定日期的历史收盘价，补录月份不再拿今天的价凑月结。港股/A股走腾讯日 K（`fqkline`，A股键名是 `qfqday`、港股是 `day`，两个都接），美股走 Yahoo 历史（腾讯美股日 K 要带交易所后缀 `usNIO.N`，我们存的是 `usNIO`，对不上）。取该日或之前最近一个交易日（10-31 是周六会回落到 10-30），结果按实际交易日写进 `prices` 表。实测 hk00700 / sh600519 / usNIO 三个市场 2026-10-31 都能取到。
