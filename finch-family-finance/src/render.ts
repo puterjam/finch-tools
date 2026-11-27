@@ -157,14 +157,17 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 /* 图例必须在 .chart-wrap 外面：y 轴列靠 align-items:stretch 拿到和 SVG 一样高，
    刻度是按 SVG 高度换算的百分比，图例一旦放进这一行，列就被撑高、刻度全部错位。 */
 .chart-block>.legend{padding-top:10px;border-top:1px solid var(--line)}
-.yaxis{position:relative;flex:0 0 auto;width:62px;pointer-events:none}
-.yaxis.right{width:48px}
-.yaxis span{position:absolute;right:10px;transform:translateY(-50%);font-size:12px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.yaxis{position:relative;flex:0 0 auto;width:70px;pointer-events:none}
+.yaxis.right{width:44px}
+.yaxis span{position:absolute;right:10px;transform:translateY(-50%);font-size:10px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .yaxis.right span{right:auto;left:10px}
 .chart-scroll{flex:1 1 auto;min-width:0}
+/* 隐藏横向滚动条：图还是能横向滚（触控板/滚轮），只是不把滚动条摆出来占行高。 */
+.chart-scroll{scrollbar-width:none}
+.chart-scroll::-webkit-scrollbar{display:none;height:0}
 .plot{position:relative}
 .xaxis{position:absolute;inset:0;pointer-events:none}
-.xaxis span{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.xaxis span{position:absolute;transform:translate(-50%,-50%);font-size:10px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .chart{min-width:0}
 .chart .legend{padding-top:10px;border-top:1px solid var(--line)}
 .legend{display:flex;flex-wrap:wrap;gap:7px 18px;font-size:11.5px}
