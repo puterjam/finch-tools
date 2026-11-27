@@ -153,6 +153,7 @@ liquidity 口径：liquid=现金/理财/开放式基金，semi=有封闭期的�
                 name: { type: 'string' },
                 type: { type: 'string', enum: ['mortgage', 'carloan', 'credit', 'other'] },
                 principal: { type: 'number' },
+                original: { type: 'number', description: '原始贷款额（放款本金），用来算已还本金；不传就不显示这列' },
                 rate: { type: 'number' },
                 monthly: { type: 'number' },
                 paidPeriods: { type: 'number' },

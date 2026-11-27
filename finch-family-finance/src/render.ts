@@ -486,6 +486,8 @@ export function allocationChart(m: Metrics): string {
  *  面板的「负债」区和 HTML 报表的「负债明细」共用这一份，两边不会说两套话。 */
 export function liabilityTable(snap: Snapshot): string {
   if (!snap.liabilities?.length) return emptyState('本月没有登记负债。', '无负债');
+  // 只有一笔录了原始额就把这列开出来，全没录就别多一个空列。
+  const hasOrig = snap.liabilities.some((l) => l.original != null);
   const rows = snap.liabilities
     .map((l) => {
       const left = remainingPeriods(l);
@@ -494,14 +496,21 @@ export function liabilityTable(snap: Snapshot): string {
           ? `${l.paidPeriods}/${l.totalPeriods}${left ? ` · 剩 ${left}` : ''}`
           : '—';
       const ri = l.remainingInterest ?? remainingInterest(l);
-      return `<tr><td>${esc(l.name)}</td><td class="n">${fmt.yuan(l.principal)}</td><td class="n">${
+      // 原始贷款额顺带算出已还掉多少本金，没录原始额就留空。
+      const orig =
+        l.original != null
+          ? `${fmt.wan(l.original)}<span class="muted"> · 已还 ${fmt.wan(Math.max(0, l.original - l.principal))}</span>`
+          : '—';
+      return `<tr><td>${esc(l.name)}</td>${hasOrig ? `<td class="n">${orig}</td>` : ''}<td class="n">${fmt.yuan(l.principal)}</td><td class="n">${
         l.rate ? fmt.pct(l.rate * 100) : '—'
       }</td><td class="n">${l.monthly ? fmt.yuan(l.monthly) : '—'}</td><td class="n">${term}</td><td class="n">${
         ri != null ? fmt.wan(ri) : '—'
       }</td></tr>`;
     })
     .join('');
-  return `<div class="table-wrap"><table class="det liab"><thead><tr><th>项目</th><th class="n">本金</th><th class="n">利率</th><th class="n">月供</th><th class="n">期数</th><th class="n">剩余利息</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="table-wrap"><table class="det liab"><thead><tr><th>项目</th>${
+    hasOrig ? '<th class="n">原始贷款</th>' : ''
+  }<th class="n">本金</th><th class="n">利率</th><th class="n">月供</th><th class="n">期数</th><th class="n">剩余利息</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 export function classTable(m: Metrics): string {

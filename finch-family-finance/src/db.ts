@@ -125,7 +125,7 @@ export class Db {
     this.ensureColumns('asset_values', { fx: 'REAL' });
     this.ensureColumns('assets', { code: 'TEXT' });
     // 负债的还款方式：老库没这一列，期数推算是后加的，缺列时补上。
-    this.ensureColumns('liabilities', { amort: 'TEXT' });
+    this.ensureColumns('liabilities', { amort: 'TEXT', original: 'REAL' });
   }
 
   /** 幂等补列：PRAGMA 里没有才 ALTER，加过的库再启动是空操作 */
@@ -203,6 +203,7 @@ export class Db {
         name: l.name,
         type: l.type as Liability['type'],
         principal: l.principal,
+        original: l.original ?? undefined,
         rate: l.rate ?? undefined,
         monthly: l.monthly ?? undefined,
         paidPeriods: l.paidPeriods ?? undefined,
@@ -274,8 +275,8 @@ export class Db {
 
       this.db.prepare('DELETE FROM liabilities WHERE month=?').run(snap.month);
       const insLiab = this.db.prepare(
-        `INSERT INTO liabilities(month,name,type,principal,rate,monthly,paidPeriods,totalPeriods,remainingInterest,confirmed,amort)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO liabilities(month,name,type,principal,original,rate,monthly,paidPeriods,totalPeriods,remainingInterest,confirmed,amort)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
       );
       for (const l of snap.liabilities) {
         insLiab.run(
@@ -283,6 +284,7 @@ export class Db {
           l.name,
           l.type,
           l.principal,
+          l.original ?? null,
           l.rate ?? null,
           l.monthly ?? null,
           l.paidPeriods ?? null,
@@ -448,6 +450,7 @@ interface RawLiabRow {
   name: string;
   type: string;
   principal: number;
+  original: number | null;
   rate: number | null;
   monthly: number | null;
   paidPeriods: number | null;

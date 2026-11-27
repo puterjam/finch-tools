@@ -59,6 +59,8 @@ export interface Liability {
   type: 'mortgage' | 'carloan' | 'credit' | 'other';
   /** 本金余额 */
   principal: number;
+  /** 原始贷款额（放款当天的本金），用来算已还掉多少本金；不传就不显示这一列 */
+  original?: number;
   /** 年利率 */
   rate?: number;
   /** 月供 */

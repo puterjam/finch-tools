@@ -47,7 +47,7 @@ metadata:
 
 `liquidity` 只有三个值：`liquid` / `semi` / `locked`（现金理财=灵活，有封闭期的=semi，股票保险房产=locked）。
 
-**负债不进 assets**，走 `liabilities`：`{name, type, principal, rate?, monthly?, paidPeriods?, totalPeriods?, amort?, remainingInterest?}`，`type` 取 `mortgage`（房贷）/ `carloan`（车贷）/ `credit`（信用贷）/ `other`。`principal` 填**剩余本金**，不是原始贷款额。
+**负债不进 assets**，走 `liabilities`：`{name, type, principal, original?, rate?, monthly?, paidPeriods?, totalPeriods?, amort?, remainingInterest?}`，`type` 取 `mortgage`（房贷）/ `carloan`（车贷）/ `credit`（信用贷）/ `other`。`principal` 填**当前剩余本金**；放款时的**原始贷款额**填 `original`（面板会多开一列并算出已还掉多少本金，全都没录就不开这列）。
 
 **期数口径**：`totalPeriods` 存**全期**（30 年房贷就是 360），`paidPeriods` 存**已还期数**，剩余期数是两者相减，不要把剩余数填进 `totalPeriods`。`amort` 是还款方式：`annuity`（等额本息，默认）/ `linear`（等额本金）/ `interest-only`（先息后本）。
 

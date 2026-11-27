@@ -121,6 +121,7 @@ npx @finchtoys/minitools add /tmp/finch-family-finance-<version>.tgz
 
 ## 版本
 
+- 0.9.18 — 负债新增 `original`（原始贷款额）。`principal` 一直是当前剩余本金，放款时借了多少没地方存，于是面板和报表的负债表多开一列「原始贷款」，顺带算出已还掉多少本金。老库 `ensureColumns` 补列；全部负债都没录原始额时这一列自动不开，不会多一个空列。滚期时 `original` 跟着 `...prev` 往下带。
 - 0.9.17 — 修 `patch` 会清空未传字段的坑：`final = {...old, ...draft}` 里 draft 的 `liabilities` 缺省是 `[]`、`passiveOverrides`/`cashflow` 缺省是 `undefined`，把 `old` 的值一起盖掉了。结果只 patch 一条资产就能把被动收入覆盖（租金、分红）和现金流静默清空，被动收入合计当场少一截。现在这三个字段都按「没传就沿用原值」处理，传了才整体替换。工具描述与 SKILL.md 同步写明。
 - 0.9.16 — 修月份选择器点年份就关弹框：`renderPicker()` 用 `innerHTML=''` 重建年份按钮，被点的那个节点当场脱离 DOM，冒泡到文档的外点检测 `!mp.contains(e.target)` 于是误判成「点了外面」。年份按钮加 `e.stopPropagation()`，外点检测也补上 `document.contains(e.target)`，任何子控件自重建都不再误关。
 - 0.9.15 — 隐私遮罩收窄到只遮金额。以前闭眼是无差别把所有数字换成 `----`，把月份、条数、门牌房号、贷款期数这些一起盖掉了。现在 `isMoney()` 按上下文判断：前面贴 `¥￥$`、后面跟 `万/亿`/币种代码/`/月``/年`、或自身是千分位+两位小数的写法才算钱。股数、期数、百分比、汇率都放行。
