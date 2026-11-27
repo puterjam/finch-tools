@@ -87,7 +87,7 @@ console.log(
     ` + 本包 dist 产物 ${distOnly.filter(byExt).length} 个（未入库但会打进包）`,
 );
 console.log(
-  `黑名单：本地 ${blocklist.institutions.length} 个机构/持仓名 + ${blocklist.amounts.length} 个金额` +
+  `黑名单：本地 ${blocklist.institutions.length} 个机构/持仓名 + ${blocklist.amounts.length} 个金额 + ${blocklist.names?.length ?? 0} 个人名` +
     `（${relative(REPO, blocklist.file)}，不入库）`,
 );
 printRuleCounts(hits, rules);

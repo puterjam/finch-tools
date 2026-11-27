@@ -24,8 +24,9 @@ export function loadBlocklist(file) {
   const norm = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
   const institutions = norm(data.institutions);
   const amounts = norm(data.amounts);
-  if (!institutions.length && !amounts.length) return { institutions, amounts, file, empty: true };
-  return { institutions, amounts, file, empty: false };
+  const names = norm(data.names);
+  if (!institutions.length && !amounts.length && !names.length) return { institutions, amounts, names, file, empty: true };
+  return { institutions, amounts, names, file, empty: false };
 }
 
 // 一眼是假占位的家目录名（文档示例、测试夹具），不算泄漏。
@@ -69,6 +70,14 @@ export function buildRules(blocklist) {
       label: '真实金额',
       test: (line) => blocklist.amounts.find((v) => line.includes(v)),
       hint: '换整数好认的假数（8880000、10000、0.85 这类）',
+    });
+  }
+  if (blocklist?.names.length) {
+    rules.push({
+      id: 'name',
+      label: '真实人名',
+      test: (line) => blocklist.names.find((n) => line.includes(n)),
+      hint: '文档里改成「用户」这种中性称呼，测试里的名字换成「张三」这种通用占位名',
     });
   }
   return rules;

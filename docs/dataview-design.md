@@ -1,6 +1,6 @@
 # finch-dataview · 设计定稿
 
-> 状态：**已确认，待实现**。产品形态由舜子 2026-11-25 拍定：Dataview 原味（一条记录一个 md 文件）／默认工具目录可切项目目录／appView + appPanel 同时声明。
+> 状态：**已确认，待实现**。产品形态由用户 2026-11-25 拍定：Dataview 原味（一条记录一个 md 文件）／默认工具目录可切项目目录／appView + appPanel 同时声明。
 > 参考：[blacksmithgu/obsidian-dataview](https://github.com/blacksmithgu/obsidian-dataview)（MIT，`LICENSE.txt`）。借模型，不借运行时。
 
 ---

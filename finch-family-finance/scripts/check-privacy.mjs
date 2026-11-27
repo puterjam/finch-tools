@@ -92,7 +92,7 @@ if (!BARE) {
 console.log(`扫描范围：${BARE ? ROOT : 'package（dist/ src/ skills/ package.json README.md）+ scripts/（本地数据与本地黑名单除外）'}`);
 console.log(`文件数：${files.length}`);
 console.log(
-  `黑名单：本地 ${blocklist.institutions.length} 个机构/持仓名 + ${blocklist.amounts.length} 个金额` +
+  `黑名单：本地 ${blocklist.institutions.length} 个机构/持仓名 + ${blocklist.amounts.length} 个金额 + ${blocklist.names?.length ?? 0} 个人名` +
     `（${relative(PKG, blocklist.file)}，不入库）`,
 );
 printRuleCounts(hits, rules);

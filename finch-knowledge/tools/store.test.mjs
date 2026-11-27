@@ -132,7 +132,7 @@ test('a query nothing mentions returns nothing, not the nearest passages', async
     await writeFile(chinese, '# 介绍\n\n这里介绍产品设计与本地知识库的实现。');
     await store.importFile(chinese, 'intro.md');
 
-    assert.equal((await store.search('舜子')).length, 0, 'a name nothing mentions matches nothing');
+    assert.equal((await store.search('张三')).length, 0, 'a name nothing mentions matches nothing');
     assert.equal((await store.search('ZZZ')).length, 0, 'so does a word nothing mentions');
     // A term that is present still finds its passage, and both scripts keep working.
     assert.equal((await store.search('redistribution'))[0].name, 'trends.md');
