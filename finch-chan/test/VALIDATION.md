@@ -6,7 +6,7 @@
 - `arduino-cli` 未加入 shell `PATH`，但 Arduino IDE 内置可执行文件存在：
   `/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli`。
 - 内置 CLI：`arduino-cli 1.5.1`；已安装 `m5stack:esp32 3.3.9`，目标 FQBN 已确认：`m5stack:esp32:m5stack_cores3`。
-- 设备侧库已安装于 `/Users/puterjam/Documents/Arduino/libraries/`：`M5Unified`、`M5GFX`、`M5StackChan`，另有 M5Utility/M5HAL 等依赖库。
+- 设备侧库已安装于 `~/Documents/Arduino/libraries/`：`M5Unified`、`M5GFX`、`M5StackChan`，另有 M5Utility/M5HAL 等依赖库。
 - 未发现 PlatformIO 环境。ESP 工具可见于 `~/Library/Arduino15/packages/m5stack/tools/esptool_py/5.3.0/esptool`。
 - 本次只读诊断；没有连接、擦除、编译或上传设备。
 

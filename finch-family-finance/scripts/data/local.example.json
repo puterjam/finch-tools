@@ -1,0 +1,159 @@
+{
+  "_note": [
+    "开发脚本用的本地数据模板。把本文件复制成 scripts/data/local.json 再填真实数据。",
+    "local.json 已在 .gitignore 里（*.local.json 规则之外还单独列了一条），不会入库、也不会进 npm 包。",
+    "下面所有机构名、金额、备注全是编的占位——结构照真文件来，值换成你在用的。",
+    "seed 段喂给 scripts/seed.mjs（一次性种子快照 + 汇率/分红），backfill 段喂给",
+    "scripts/backfill.mjs（历史按月汇总），backfillCashOrig 段喂给 scripts/backfill-cash-orig.mjs（现金类补原币）。",
+    "dir 是数据目录，支持 ~/ 开头；不写就用小程序扩展数据目录。",
+    "migrate 段喂给 scripts/migrate.mjs（快照源目录 → SQLite）。"
+  ],
+  "seed": {
+    "dir": "~/示例数据/家庭财务",
+    "snapshot": {
+      "month": "2026-01",
+      "asOf": "2026-01-31",
+      "note": "示例快照：机构名与金额都是编的",
+      "sources": [
+        "示例资产表.xlsx",
+        "示例银行A 年度账单"
+      ],
+      "assets": [
+        {
+          "cls": "realty",
+          "account": "个人",
+          "name": "示例小区 88平",
+          "valueCny": 8880000,
+          "liquidity": "locked",
+          "confirmed": true
+        },
+        {
+          "cls": "equity",
+          "account": "示例券商A",
+          "name": "示例股票A 00700",
+          "valueCny": 100000,
+          "liquidity": "locked",
+          "confirmed": true,
+          "qty": 1000,
+          "unit": "HKD",
+          "price": 100
+        },
+        {
+          "cls": "cash",
+          "account": "示例银行A",
+          "name": "示例活期",
+          "valueCny": 50000,
+          "liquidity": "liquid",
+          "confirmed": true
+        },
+        {
+          "cls": "cash",
+          "account": "示例银行B",
+          "name": "外币现金 HKD",
+          "valueCny": 8500,
+          "liquidity": "liquid",
+          "confirmed": true,
+          "qty": 10000,
+          "unit": "HKD"
+        }
+      ],
+      "liabilities": [
+        {
+          "name": "示例房贷",
+          "type": "mortgage",
+          "principal": 2000000,
+          "rate": 0.032,
+          "monthly": 10000,
+          "confirmed": true
+        }
+      ],
+      "cashflow": {
+        "incomeMonthly": 30000,
+        "incomeOtherMonthly": 0,
+        "expenseMonthly": 20000,
+        "note": "示例口径",
+        "breakdown": [
+          {
+            "category": "示例日常",
+            "amount": 20000,
+            "nature": "consumption"
+          }
+        ]
+      },
+      "passiveOverrides": [
+        {
+          "name": "示例租金",
+          "annual": 60000,
+          "note": "5,000/月"
+        }
+      ]
+    },
+    "rates": {
+      "HKD": 0.85,
+      "USD": 7,
+      "dividends": {
+        "示例股票A 00700": 1.23
+      },
+      "updatedAt": "2026-01-31"
+    }
+  },
+  "backfill": {
+    "dir": "~/示例数据/家庭财务",
+    "sources": [
+      "示例资产表.xlsx · 按月总计"
+    ],
+    "rows": [
+      [
+        "2026-01-31",
+        8880000,
+        1000000,
+        200000,
+        500000,
+        "示例备注"
+      ],
+      [
+        "2.28",
+        8880000,
+        1010000,
+        210000,
+        498000,
+        ""
+      ],
+      [
+        "3.31",
+        8880000,
+        1020000,
+        220000,
+        496000,
+        "示例：房价下调"
+      ]
+    ]
+  },
+  "backfillCashOrig": {
+    "month": "2026-01",
+    "dir": "~/示例数据/finch-family-finance",
+    "rows": [
+      {
+        "slug": "示例银行A::示例活期",
+        "unit": "CNY",
+        "qty": 50000,
+        "note": "示例 ￥50,000.00"
+      },
+      {
+        "slug": "示例银行B::外币现金 HKD",
+        "unit": "HKD",
+        "qty": 10000,
+        "note": "示例 HKD10,000.00"
+      },
+      {
+        "slug": "示例银行B::外币现金 USD",
+        "unit": "USD",
+        "qty": 1000,
+        "note": "示例 $1,000.00"
+      }
+    ]
+  },
+  "migrate": {
+    "dir": "~/示例数据/家庭财务"
+  }
+}

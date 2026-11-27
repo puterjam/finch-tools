@@ -1,0 +1,41 @@
+{
+  "name": "WebUI 桥接",
+  "description": "启动受密码保护的本地 WebUI，在浏览器中创建 Space 或普通聊天会话并实时查看回复。",
+  "settingsMenu": {
+    "tooltip": "配置本地 WebUI 桥接"
+  },
+  "menu": {
+    "status": "WebUI 服务",
+    "running": "运行中：{url}",
+    "stopped": "已停止 · 配置端口和密码后即可启动",
+    "configure": "配置端口和访问密码",
+    "configured": "端口 {port} · 密码{password}",
+    "passwordSet": "已设置",
+    "passwordMissing": "未设置",
+    "start": "启动 WebUI 服务",
+    "stop": "停止 WebUI 服务",
+    "startHint": "启动受密码保护的浏览器桥接",
+    "stopHint": "停止本地浏览器桥接"
+  },
+  "dialog": {
+    "configureTitle": "配置 WebUI 桥接",
+    "configureDescription": "服务只监听本机。两次密码都留空时，会保留当前密码。",
+    "port": "端口",
+    "portDescription": "可用范围为 1024 到 65535。",
+    "password": "访问密码",
+    "passwordDescription": "至少 8 个字符，仅以安全哈希形式保存。",
+    "confirmPassword": "确认密码",
+    "save": "保存",
+    "cancel": "取消",
+    "invalidPort": "端口必须在 1024 到 65535 之间。",
+    "passwordMismatch": "两次输入的密码不一致。",
+    "passwordTooShort": "访问密码至少需要 8 个字符。",
+    "passwordRequired": "请先设置访问密码，再启动 WebUI 服务。"
+  },
+  "notice": {
+    "configured": "WebUI 配置已保存。",
+    "started": "WebUI 服务已启动：{url}",
+    "stopped": "WebUI 服务已停止。",
+    "failed": "WebUI 服务启动失败：{message}"
+  }
+}

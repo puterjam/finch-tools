@@ -1,0 +1,41 @@
+{
+  "name": "WebUI Bridge",
+  "description": "Run a password-protected local WebUI to create Finch chats in a Space or normal Chat and follow their replies live in your browser.",
+  "settingsMenu": {
+    "tooltip": "Configure the local WebUI bridge"
+  },
+  "menu": {
+    "status": "WebUI service",
+    "running": "Running at {url}",
+    "stopped": "Stopped · configure a port and password, then start it",
+    "configure": "Configure port and password",
+    "configured": "Port {port} · password {password}",
+    "passwordSet": "set",
+    "passwordMissing": "not set",
+    "start": "Start WebUI service",
+    "stop": "Stop WebUI service",
+    "startHint": "Start the password-protected browser bridge",
+    "stopHint": "Stop the local browser bridge"
+  },
+  "dialog": {
+    "configureTitle": "Configure WebUI bridge",
+    "configureDescription": "The service only listens on this Mac. Leave both password fields blank to keep the existing password.",
+    "port": "Port",
+    "portDescription": "Use a port from 1024 to 65535.",
+    "password": "Access password",
+    "passwordDescription": "At least 8 characters. Stored only as a secure password hash.",
+    "confirmPassword": "Confirm password",
+    "save": "Save",
+    "cancel": "Cancel",
+    "invalidPort": "Use a port between 1024 and 65535.",
+    "passwordMismatch": "The two passwords do not match.",
+    "passwordTooShort": "Use an access password with at least 8 characters.",
+    "passwordRequired": "Set an access password before starting the WebUI service."
+  },
+  "notice": {
+    "configured": "WebUI configuration saved.",
+    "started": "WebUI service started at {url}",
+    "stopped": "WebUI service stopped.",
+    "failed": "WebUI service failed: {message}"
+  }
+}

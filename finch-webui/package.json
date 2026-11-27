@@ -1,0 +1,85 @@
+{
+  "name": "finch-webui",
+  "version": "0.1.0",
+  "description": "A password-protected local WebUI bridge for creating and streaming Finch Space and chat Sessions in any browser.",
+  "author": {
+    "name": "PuterJam",
+    "url": "https://github.com/puterjam"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/puterjam/finch-tools.git",
+    "directory": "finch-webui"
+  },
+  "homepage": "https://github.com/puterjam/finch-tools/tree/main/finch-webui#readme",
+  "bugs": {
+    "url": "https://github.com/puterjam/finch-tools/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "keywords": [
+    "finch",
+    "finch-minitool",
+    "webui",
+    "browser",
+    "sessions",
+    "bridge"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "smoke": "npm run build && node tools/smoke.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npx @finchtoys/minitools doctor ."
+  },
+  "finch": {
+    "manifestVersion": 1,
+    "minVersion": "1.7.0",
+    "name": "WebUI Bridge",
+    "description": "Run a password-protected local WebUI to create Finch chats in a Space or normal Chat and follow their replies live in your browser.",
+    "main": "dist/index.js",
+    "activationEvents": [
+      "onStartup"
+    ],
+    "miniToolType": "local",
+    "categories": [
+      "productivity",
+      "developer-tools"
+    ],
+    "contributes": {
+      "settingsMenu": {
+        "icon": "globe",
+        "tooltip": "Configure the local WebUI bridge"
+      }
+    },
+    "permissions": {
+      "filesystem": "none",
+      "network": true,
+      "shell": false,
+      "sessions": true,
+      "agentEvents": "full",
+      "secrets": [
+        "webui.password"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@finchtoys/minitool-api": "^0.3.14",
+    "@types/node": "^26.1.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.1",
+    "lucide-react": "^1.47.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-icons": "^5.7.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^6.0.3"
+  },
+  "files": [
+    "dist/",
+    "i18n/",
+    "README.md"
+  ]
+}

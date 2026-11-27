@@ -1,0 +1,122 @@
+{
+  "name": "finch-family-finance",
+  "version": "0.9.5",
+  "description": "Monthly family balance-sheet snapshots: the AI records them, a read-only panel and HTML report visualize net worth, liquidity, passive income coverage and mortgage safety.",
+  "author": {
+    "name": "PuterJam",
+    "url": "https://github.com/puterjam"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/puterjam/finch-tools.git",
+    "directory": "finch-family-finance"
+  },
+  "homepage": "https://github.com/puterjam/finch-tools/tree/main/finch-family-finance#readme",
+  "bugs": {
+    "url": "https://github.com/puterjam/finch-tools/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "keywords": [
+    "finch",
+    "finch-minitool",
+    "family",
+    "finance",
+    "balance-sheet",
+    "net-worth",
+    "panel"
+  ],
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --external:finch --external:node:fs --external:node:path --external:node:sqlite --external:node:crypto --loader:.css=text --outfile=dist/index.js && cp src/dashboard.html dist/dashboard.html",
+    "typecheck": "tsc --noEmit",
+    "check:skill": "node scripts/check-skill.mjs",
+    "seed": "node scripts/seed.mjs",
+    "prepublishOnly": "npm run typecheck && npm run check:skill && npm run build && npm run check:privacy && npm run check:repo && npx @finchtoys/minitools doctor .",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "check:repo": "node scripts/check-repo.mjs"
+  },
+  "finch": {
+    "manifestVersion": 1,
+    "name": "家庭财务",
+    "description": "家庭月度资产盘点：AI 录入快照，只读面板与 HTML 报表展示净资产、流动性、被动收入覆盖度与房贷安全线。",
+    "main": "dist/index.js",
+    "activationEvents": [
+      "onStartup"
+    ],
+    "miniToolType": "local",
+    "categories": [
+      "productivity"
+    ],
+    "systemPrompt": "当用户要录入或更新家庭月度资产盘点、查看家庭资产负债表与财务指标、生成家庭财务报表、同步汇率股价时，使用本小程序的工具。数据存在 SQLite，面板只读展示。",
+    "contributes": {
+      "tools": true,
+      "skills": true,
+      "iconPacks": [
+        {
+          "id": "family-finance",
+          "label": "家庭财务"
+        }
+      ],
+      "appPanel": {
+        "icon": "wallet",
+        "viewType": "family-finance.dashboard",
+        "instanceMode": "single",
+        "showInLauncher": true,
+        "source": {
+          "type": "local",
+          "path": "dist/dashboard.html"
+        },
+        "toolbar": [
+          {
+            "type": "title",
+            "id": "title",
+            "icon": "wallet",
+            "label": "家庭财务"
+          },
+          {
+            "type": "spacer"
+          },
+          {
+            "id": "privacy",
+            "icon": "ext:family-finance/eye-off",
+            "tooltip": "当前已隐藏数值，点击显示"
+          },
+          {
+            "id": "export",
+            "icon": "file-text",
+            "tooltip": "导出并在浏览器打开 HTML 报表"
+          }
+        ]
+      }
+    },
+    "settings": {
+      "fields": [
+        {
+          "key": "exportDir",
+          "type": "string",
+          "label": "报表导出目录",
+          "description": "HTML 报表输出位置；数据库固定存在小程序私有目录，不用选",
+          "default": ""
+        }
+      ]
+    },
+    "permissions": {
+      "filesystem": "readwrite",
+      "network": true
+    }
+  },
+  "devDependencies": {
+    "@finchtoys/minitool-api": "latest",
+    "@finchtoys/ui": "^0.1.4",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  },
+  "files": [
+    "dist/",
+    "skills/",
+    "icon.png",
+    "README.md"
+  ]
+}

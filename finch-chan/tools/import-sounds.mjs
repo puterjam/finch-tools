@@ -4,6 +4,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const RATE = 16000;
 /** 与固件 AudioVisualizer::kSoundCapacity 一致：2.5 秒 @16kHz。 */
@@ -100,6 +101,6 @@ for (const part of parts) {
 lines.push('};');
 lines.push('');
 
-const outFile = '/Users/puterjam/finchnest/finch-tools/finch-chan/src/sounds.ts';
+const outFile = fileURLToPath(new URL('../src/sounds.ts', import.meta.url));
 fs.writeFileSync(outFile, lines.join('\n'));
 console.log(`wrote ${outFile} (${(fs.statSync(outFile).size / 1024).toFixed(0)} KB)`);

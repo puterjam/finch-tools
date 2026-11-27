@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家庭财务</title>
+<style id="shared-css"></style>
+<style>
+:root{--head-fade:16px}
+/* 顶部让位只留 fixed 头的高度，#app 自己的 padding-top 负责头下面那 16px——
+   这就是内容区到导航条的全部间距（以前 body 这里还多垫了 16，四个 tab 都偏大）。 */
+body{padding:16px;padding-top:var(--head-h, 56px)}
+[hidden]{display:none!important}
+/* 顶部 tab 区：fixed 钉在视口顶部（用户指定），高度实测写进 --head-h 给 body 让位；
+   ::after 是 tab 行下沿的渐变，滚上去的内容从它下面淡掉，而不是从半透明背景里露出来。
+   ::before 是"滚起来才出现"的一条 1px 下边线，画在渐变之上（z-index 更高），只给边界不抢渐变。 */
+.sticky-head{position:fixed;top:0;left:0;right:0;z-index:20;padding:12px 16px;
+  background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(16px)}
+.sticky-head::before{content:"";position:absolute;left:0;right:0;top:100%;height:1px;z-index:2;pointer-events:none;
+  background:color-mix(in srgb,var(--ui-border) 65%,transparent);opacity:var(--head-line, 0);
+  transition:opacity .16s ease}
+.sticky-head::after{content:"";position:absolute;left:0;right:0;top:100%;height:var(--head-fade,20px);
+  pointer-events:none;background:linear-gradient(to bottom,var(--bg),color-mix(in srgb,var(--bg) 0%,transparent))}
+.tabbar{display:flex;align-items:center;gap:14px}
+.tabs{flex:0 1 auto;min-width:0}
+.tabbar-right{position:relative;display:flex;align-items:center;gap:10px;margin-left:auto;flex:0 0 auto}
+#app{padding-top:16px;transition:opacity .15s ease}
+/* 首个 section 自带的 16px 上边距会把「行情」的间距顶到 32：统一到 #app 那一层，
+   四个 tab 的顶部间距才一致。 */
+#app>.section:first-child{margin-top:0}
+#app[aria-busy="true"]{opacity:.62}
+
+/* 自绘年月选择器：面板 iframe 里原生 select 的下拉会被裁切，只能自己画。
+   按钮本体用 .fbtn.ghost.sm（无描边，不会在顶栏上挂个重框），这里只补选择器自己的状态。
+   .mp 不能 position:relative：它宽度只有按钮那么宽，浮层 right:0 会相对它定位，
+   268px 宽的面板直接顶到页面右边溢出整页横向滚动。改成相对 .tabbar-right 定位。 */
+.mp{position:static}
+.mp-btn{font-family:inherit;font-variant-numeric:tabular-nums;color:var(--ui-text-primary);padding:0 8px}
+.mp-btn[aria-expanded="true"]{background:var(--ui-bg-hover)}
+.mp-btn svg{width:12px;height:12px;color:var(--ui-text-tertiary);transition:transform .16s ease}
+.mp-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
+.mp-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:60;background:var(--ui-bg-elevated);
+  border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);
+  padding:12px;width:268px;display:none}
+.mp-pop.open{display:block}
+.mp-years{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:10px;margin-bottom:11px;border-bottom:1px solid var(--ui-border)}
+.mp-years::-webkit-scrollbar{display:none}
+.mp-y{border:1px solid transparent;background:transparent;color:var(--ui-text-secondary);font:inherit;font-size:11.5px;
+  padding:4px 9px;border-radius:var(--ui-radius-sm);cursor:pointer;white-space:nowrap;transition:background .15s ease,color .15s ease}
+.mp-y:hover{background:var(--ui-bg-hover);color:var(--ui-text-primary)}
+.mp-y.on{background:var(--ui-accent-dim);color:var(--ui-accent);font-weight:650}
+.mp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mp-m{position:relative;border:1px solid var(--ui-border);background:var(--ui-bg-main);color:var(--ui-text-primary);
+  font:inherit;font-size:12px;padding:8px 0;border-radius:var(--ui-radius-sm);cursor:pointer;
+  font-variant-numeric:tabular-nums;transition:border-color .15s ease,background .15s ease,color .15s ease}
+.mp-m:hover{border-color:var(--ui-accent);background:color-mix(in srgb,var(--ui-accent) 7%,var(--ui-bg-main))}
+.mp-m.on{background:var(--ui-accent);border-color:var(--ui-accent);color:#fff;font-weight:650}
+.mp-m.off{opacity:.32;cursor:default}
+.mp-m.off:hover{border-color:var(--ui-border);background:var(--ui-bg-main)}
+
+/* 行情同步：按钮本体同样走 .fbtn.primary.sm */
+.sync-wrap{display:inline-flex;align-items:center;gap:8px}
+.sync-btn{font-family:inherit}
+.sync-btn:disabled{opacity:.45;cursor:not-allowed}
+.sync-btn.busy{cursor:progress}
+.sync-btn.busy svg{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sync-time{font-size:11px;color:var(--ui-text-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 资产详情的展开按钮：只在窄态、且停在资产详情页时出现（宽态左栏常驻，不需要它）。
+   正方形：边长跟标题行等高，撑满但不把行撑高；图标 18px 不变。
+   里面叠两颗图标（绝对定位居中）：收起默认是三条杠菜单，展开后换成 chevron-down 指向下，交叉淡入淡出。 */
+.fbtn.track-toggle{width:28px;height:28px;padding:0;flex:0 0 auto;position:relative;color:var(--ui-text-tertiary)}
+.track-toggle:hover{color:var(--ui-text-primary)}
+.fbtn.track-toggle svg{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;transition:transform .2s ease,opacity .2s ease}
+.track-toggle[aria-expanded="false"] .tt-menu{opacity:1;transform:none}
+.track-toggle[aria-expanded="false"] .tt-chev{opacity:0;transform:rotate(-90deg)}
+.track-toggle[aria-expanded="true"] .tt-menu{opacity:0;transform:rotate(90deg)}
+.track-toggle[aria-expanded="true"] .tt-chev{opacity:1;transform:none}
+@media(max-width:640px){.sync-time{display:none}.tabbar{flex-wrap:wrap}.tabbar-right{margin-left:auto}}
+/* 页面内 toast：只用于「写入对话框不可用」时摊出文案让用户复制，扁平、无阴影、可选中 */
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:120;
+  max-width:min(560px,calc(100vw - 32px));max-height:46vh;overflow:auto;
+  background:var(--ui-bg-elevated);border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);
+  padding:12px 14px;font-size:12px;line-height:1.7;color:var(--ui-text-primary);
+  white-space:pre-wrap;user-select:text;-webkit-user-select:text}
+</style>
+</head>
+<body>
+<div class="sticky-head">
+  <div class="tabbar">
+    <div class="tabs" id="tabs" role="tablist" aria-label="财务视图">
+      <button type="button" class="tab on" data-tab="overview" role="tab" aria-selected="true">概览</button>
+      <button type="button" class="tab" data-tab="month" role="tab" aria-selected="false">月度明细</button>
+      <button type="button" class="tab" data-tab="track" role="tab" aria-selected="false">资产详情</button>
+      <button type="button" class="tab" data-tab="market" role="tab" aria-selected="false">行情</button>
+    </div>
+    <div class="tabbar-right">
+      <div class="mp" id="mp" hidden>
+        <button type="button" class="fbtn ghost sm mp-btn" id="mpbtn" aria-haspopup="true" aria-expanded="false">
+          <span id="mpval">—</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="mp-pop" id="mppop" role="dialog" aria-label="选择盘点月份">
+          <div class="mp-years" id="mpyears"></div>
+          <div class="mp-grid" id="mpgrid"></div>
+        </div>
+      </div>
+      <div class="sync-wrap" id="syncwrap" hidden>
+        <span class="sync-time" id="synctime"></span>
+        <button type="button" class="fbtn primary sm sync-btn" id="syncbtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>
+          <span>同步行情</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+<main id="app" aria-live="polite" aria-busy="true">
+  <div class="skeleton kpis"></div><div class="skeleton chart-skeleton"></div>
+</main>
+<div id="tip"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script>
+(function () {
+  var app = document.getElementById('app');
+  var tabs = document.getElementById('tabs');
+  var mp = document.getElementById('mp');
+  var mpBtn = document.getElementById('mpbtn');
+  var mpVal = document.getElementById('mpval');
+  var mpPop = document.getElementById('mppop');
+  var mpYears = document.getElementById('mpyears');
+  var mpGrid = document.getElementById('mpgrid');
+  var syncWrap = document.getElementById('syncwrap');
+  var syncBtn = document.getElementById('syncbtn');
+  var syncTime = document.getElementById('synctime');
+  var api = window.finch;
+  var state = { month: null, tab: 'overview', slug: null, months: [], lastSync: '', viewYear: null, open: false, masked: true, collapsed: null };
+
+  function loading() {
+    app.setAttribute('aria-busy', 'true');
+  }
+
+  function refresh(silent) {
+    // silent：AI 改完数据后的自动刷新，不加 aria-busy（不压暗、不动已渲染内容），
+    // 免得连续写入时面板一闪一闪。渲染本身仍然是原地替换，不会先清成白屏。
+    if (!silent) loading();
+    if (api) api.postMessage({ type: 'refresh', month: state.month, tab: state.tab, slug: state.slug });
+  }
+
+  /* AI 改完数据会推 data-changed；一次录入常连着好几个 patch，这里 250ms 合并成一次刷新。
+     刷新请求带的是面板自己的 month/tab/slug，所以选中月份、选中产品、左栏开合都不变；
+     scrollTop 与 window.scrollY 由 onMessage 里的接回逻辑保住；隐私遮罩状态在后端按面板记着。 */
+  var pendingChange = null;
+  function scheduleAutoRefresh() {
+    if (pendingChange) clearTimeout(pendingChange);
+    pendingChange = setTimeout(function () {
+      pendingChange = null;
+      refresh(true);
+    }, 250);
+  }
+
+  function showError(message) {
+    app.innerHTML = '<div class="state"><svg class="state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg><b>暂时无法显示</b><span id="error-text"></span></div>';
+    document.getElementById('error-text').textContent = message || '请稍后重试。';
+    app.setAttribute('aria-busy', 'false');
+  }
+
+  /* ---------- 自绘年月选择器 ---------- */
+  function hasMonth(m) { return state.months.indexOf(m) >= 0; }
+
+  function renderPicker() {
+    if (!state.month) return;
+    mpVal.textContent = state.month;
+    if (state.viewYear == null) state.viewYear = Number(state.month.slice(0, 4));
+    var years = [];
+    state.months.forEach(function (m) {
+      var y = Number(m.slice(0, 4));
+      if (years.indexOf(y) < 0) years.push(y);
+    });
+    years.sort(function (a, b) { return b - a; });
+    mpYears.innerHTML = '';
+    years.forEach(function (y) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mp-y' + (y === state.viewYear ? ' on' : '');
+      b.textContent = y + ' 年';
+      b.addEventListener('click', function () { state.viewYear = y; renderPicker(); });
+      mpYears.appendChild(b);
+    });
+    mpGrid.innerHTML = '';
+    for (var i = 1; i <= 12; i++) {
+      (function (i) {
+        var mm = String(i).padStart(2, '0');
+        var full = state.viewYear + '-' + mm;
+        var ok = hasMonth(full);
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mp-m' + (full === state.month ? ' on' : ok ? '' : ' off');
+        b.textContent = i + ' 月';
+        if (ok) {
+          b.addEventListener('click', function () {
+            state.month = full;
+            closePicker();
+            refresh();
+          });
+        } else {
+          b.disabled = true;
+          b.title = '该月没有快照';
+        }
+        mpGrid.appendChild(b);
+      })(i);
+    }
+  }
+
+  function openPicker() {
+    state.open = true;
+    mpPop.classList.add('open');
+    mpBtn.setAttribute('aria-expanded', 'true');
+    renderPicker();
+    bindFades();
+  }
+
+  function closePicker() {
+    state.open = false;
+    mpPop.classList.remove('open');
+    mpBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  mpBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (state.open) closePicker(); else openPicker();
+  });
+  document.addEventListener('click', function (e) {
+    if (state.open && !mp.contains(e.target)) closePicker();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && state.open) closePicker();
+  });
+
+  /* ---------- tab 右侧控件可见性 ---------- */
+  function syncChrome() {
+    var empty = !state.months.length;
+    // 一个快照都没有时，月份选择器没有可选的月份：整块收起来，不留一个空的「—」
+    mp.hidden = state.tab === 'market' || empty || !state.month;
+    syncWrap.hidden = state.tab !== 'market';
+    syncBtn.disabled = empty;
+    syncBtn.classList.toggle('busy', false);
+    syncBtn.title = empty ? '先录入一个月的资产快照再同步：没有资产，行情用不上' : '拉取最新汇率与股价';
+    syncTime.textContent = empty ? '' : state.lastSync ? '最后更新 ' + state.lastSync : '尚未同步';
+    // ☰ 只属于单品跟踪页：切 tab 时立刻跟着走，不等重渲染
+    syncTrackBtn(innerWidth >= TRACK_WIDE_MIN, state.collapsed == null ? true : !!state.collapsed);
+  }
+
+  syncBtn.addEventListener('click', function () {
+    if (!api) return;
+    syncBtn.disabled = true;
+    syncBtn.classList.add('busy');
+    api.postMessage({ type: 'sync', month: state.month });
+  });
+
+  function onMessage(msg) {
+    if (!msg) return;
+    // 工具栏按钮（眼睛 / 导出）是 manifest 声明的，平台只把 finch:menu 发给页面，
+    // 得由页面转给后端，否则后端永远收不到，点了就是没反应。
+    if (msg.type === 'finch:menu') {
+      if (msg.itemId === 'privacy' || msg.itemId === 'export') {
+        if (api) api.postMessage({ type: msg.itemId, month: state.month, tab: state.tab, slug: state.slug });
+      }
+      return;
+    }
+    if (msg.type === 'data-changed') {
+      // 后端说数据变了（save/patch/remove/同步行情）：合并后自动重拉当前 tab
+      scheduleAutoRefresh();
+      return;
+    }
+    if (msg.type !== 'data') return;
+    if (msg.css) document.getElementById('shared-css').textContent = msg.css;
+    if (msg.error) { showError(msg.error); return; }
+    state.month = msg.month;
+    state.months = msg.months || [];
+    state.lastSync = msg.lastSync || '';
+    if (typeof msg.masked === 'boolean') state.masked = msg.masked;
+    if (msg.tab) state.tab = msg.tab;
+    state.slug = msg.slug || state.slug;
+    if (state.month) state.viewYear = Number(state.month.slice(0, 4));
+    syncBtn.classList.remove('busy');
+    syncChrome();
+    renderPicker();
+    // 整块重渲染会把滚动位置清零：点左栏底部产品时列表会跳回顶部，这里手动接回来。
+    const keepList = app.querySelector('.alist');
+    const listTop = keepList ? keepList.scrollTop : 0;
+    const pageTop = window.scrollY;
+    app.innerHTML = msg.bodyHtml || '<div class="state"><b>没有内容</b><span>当前视图暂无可展示的数据。</span></div>';
+    app.setAttribute('aria-busy', 'false');
+    bindTrack();
+    bindOnboarding();
+    mask();
+    const list = app.querySelector('.alist');
+    if (list && listTop) list.scrollTop = listTop;
+    if (pageTop && Math.abs(window.scrollY - pageTop) > 2) window.scrollTo(0, pageTop);
+    // 淡出要等滚动位置接回来之后再算，否则按 0 位置判断会多/少一层淡出。
+    bindFades();
+  }
+
+  /* ---------- 空库首屏的引导卡片 ----------
+     点击是真实用户手势，符合 composer.fillText 的要求；老版本 Finch 没有这个 API，
+     就退回页面内的 toast 把文案摊出来让用户自己复制。 */
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(text) {
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 9000);
+  }
+
+  // 老版本 Finch 没有 fillText：把 skill 写成一句人话，别给渲染不出来的假 token
+  function copyHint(skill, text) {
+    var lead = skill ? '让 AI 用 ' + skill + ' 这个技能录入：\n\n' : '';
+    return '这个 Finch 版本还不支持直接写入对话框，复制下面这段发出去：\n\n' + lead + text;
+  }
+
+  /* Composer 的草稿解析器认这种行内 token：行首或空白后的 `/name`（名字限 [A-Za-z0-9._-]），
+     后面必须跟空白或结束。所以 skill token 放句首、紧跟一个空格，再写提示语——
+     渲染出来是「技能 chip + 一句话」，用户照着改也顺。 */
+  function fillPrompt(text, skill) {
+    if (!text) return;
+    var withSkill = skill ? '/' + skill + ' ' + text : text;
+    var bridge = window.finch;
+    var canFill = !!(bridge && bridge.composer && typeof bridge.composer.fillText === 'function');
+    if (!canFill) { toast(copyHint(skill, text)); return; }
+    try {
+      var ret = bridge.composer.fillText(withSkill, { mode: 'append' });
+      if (ret && typeof ret.then === 'function') {
+        ret.then(function () {}, function () { toast(copyHint(skill, text)); });
+      }
+    } catch (e) {
+      toast(copyHint(skill, text));
+    }
+  }
+
+  function bindOnboarding() {
+    Array.prototype.forEach.call(app.querySelectorAll('.onboard-card'), function (card) {
+      card.addEventListener('click', function () {
+        fillPrompt(card.getAttribute('data-prompt') || '', card.getAttribute('data-skill') || '');
+      });
+    });
+  }
+
+  /* ---------- 隐私遮罩：闭眼时把具体数值换成 ---- ---------- */
+  var DATE_ONLY = /^\d{4}-\d{2}(-\d{2})?$/;
+  var NUM = /\d+(?:[.,]\d+)?/g;
+
+  function maskText(s) { return s.replace(NUM, '----'); }
+
+  function mask() {
+    if (!state.masked) { document.body.classList.remove('masked'); return; }
+    document.body.classList.add('masked');
+    var walker = document.createTreeWalker(app, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        return (!n.nodeValue || !/\d/.test(n.nodeValue) || DATE_ONLY.test(n.nodeValue.trim()))
+          ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function (n) { n.nodeValue = maskText(n.nodeValue); });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-tip]'), function (el) {
+      el.setAttribute('data-tip', maskText(el.getAttribute('data-tip')));
+    });
+  }
+
+  function chooseAsset(el) {
+    state.slug = el.getAttribute('data-slug');
+    refresh();
+  }
+
+  // 单品跟踪页：产品列表支持点击与键盘选择
+  function bindTrack() {
+    Array.prototype.forEach.call(app.querySelectorAll('.apick'), function (el) {
+      el.addEventListener('click', function () { chooseAsset(el); });
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseAsset(el); }
+      });
+    });
+    // ☰ 现在是详情标题行的一部分（每次渲染重建），所以在这里绑定
+    var toggle = document.getElementById('trackbtn');
+    if (toggle) toggle.addEventListener('click', function () {
+      var collapsed = state.collapsed == null ? true : state.collapsed;
+      state.collapsed = !collapsed;
+      applyTrack();
+    });
+    applyTrack();
+  }
+
+  /* 单品跟踪两态：
+     宽（>= TRACK_WIDE_MIN）：左右两栏常驻，左栏是固定的产品列表，没有开关按钮；
+     窄：左栏收起，tab 行右侧的 ☰ 展开成浮层（点外面或 Esc 收起）。
+     两态只切 .split 上的 class，不重排 DOM；resize 跟着走，手动开合只在窄态有意义。
+     阈值是测出来的：左栏 248 + 间距 16 + 页面左右留白 32 = 296，右栏至少要 464
+     才够两张 KPI 并排、走势图与逐月表格都不用横向滚（860/820/780/760 逐档实测，
+     760 时右栏刚好吃到 464，再窄掉到 440 以下就不如让详情独占整宽）。 */
+  var TRACK_WIDE_MIN = 760;
+
+  function trackSplit() { return app.querySelector('.split'); }
+
+  /* 顶部 tab 区是 fixed：它的高度得让给 body（--head-h），宽态左栏钉在它下面
+     （--sticky-bottom，同样由这里量）。fixed 元素的左右靠 left/right:0 自适应宽度，
+     只有高度会随换行/字号变，所以这里只量高度，ResizeObserver 跟着重算。 */
+  function syncHeadMetrics() {
+    var head = document.querySelector('.sticky-head');
+    if (!head) return;
+    var root = document.documentElement;
+    var h = Math.round(head.getBoundingClientRect().height);
+    root.style.setProperty('--head-h', h + 'px');
+    root.style.setProperty('--sticky-bottom', h + 'px');
+  }
+
+  // tab 行换行 / 字号变化都会改它的高度，跟到底
+  var headObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(function () { syncHeadMetrics(); })
+    : null;
+  if (headObserver) {
+    var headEl = document.querySelector('.sticky-head');
+    if (headEl) headObserver.observe(headEl);
+  }
+  syncHeadMetrics();
+
+  /* 滚动时才出现的那条下边线：按滚动距离在前 40px 内渐显，滚回顶部淡回去。
+     opacity 走 CSS 变量 + 160ms 过渡；滚动事件用 rAF 合一下。 */
+  var headLinePending = false;
+  function syncHeadLine() {
+    headLinePending = false;
+    var head = document.querySelector('.sticky-head');
+    if (!head) return;
+    var v = Math.max(0, Math.min(1, window.scrollY / 40));
+    head.style.setProperty('--head-line', v.toFixed(3));
+  }
+  addEventListener('scroll', function () {
+    if (headLinePending) return;
+    headLinePending = true;
+    requestAnimationFrame(syncHeadLine);
+  }, { passive: true });
+  syncHeadLine();
+
+  function applyTrack() {
+    var split = trackSplit();
+    var wide = innerWidth >= TRACK_WIDE_MIN;
+    var collapsed = wide ? false : (state.collapsed == null ? true : state.collapsed);
+    if (split) {
+      split.classList.toggle('wide', wide);
+      split.classList.toggle('collapsed', collapsed);
+    }
+    syncHeadMetrics();
+    syncTrackBtn(wide, collapsed);
+    // 宽窄切完，滚动容器的溢出情况变了，淡出与内联 mask 要重算（浮层这一态不挂 mask）
+    bindFades();
+  }
+
+  // tab 行那颗 ☰：只在窄态 + 单品跟踪页出现；标题顺手带上月份与项数（原来那行显示的信息）。
+  function syncTrackBtn(wide, collapsed) {
+    var btn = document.getElementById('trackbtn');
+    if (!btn) return;
+    var split = trackSplit();
+    btn.hidden = state.tab !== 'track' || wide || !split;
+    btn.setAttribute('aria-expanded', String(!!split && !collapsed));
+    var caption = split && split.getAttribute('data-caption');
+    btn.title = collapsed ? (caption ? '产品列表 · ' + caption : '展开产品列表') : '收起产品列表';
+    btn.setAttribute('aria-label', btn.title);
+  }
+
+  // 浮层只在窄态有意义：点列表外面或按 Esc 收起（点列表本身与标题行的 ☰ 不算）。
+  function trackOpen() {
+    var split = trackSplit();
+    return !!split && app.contains(split) && !split.classList.contains('wide') && !split.classList.contains('collapsed');
+  }
+
+  function collapseTrack() {
+    if (!trackOpen()) return false;
+    state.collapsed = true;
+    applyTrack();
+    return true;
+  }
+
+  document.addEventListener('click', function (e) {
+    if (!trackOpen()) return;
+    if (e.target.closest && (e.target.closest('.alist') || e.target.closest('#trackbtn'))) return;
+    collapseTrack();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') collapseTrack();
+  });
+
+  /* ---------- 滚动区域边缘淡出 ----------
+     照 @finchtoys/ui 的 ScrollArea：不铺遮罩层，直接给滚动容器写 mask-image 渐变。
+     滚到顶只留底部淡出、滚到底只留顶部、中间两头都留；没溢出的容器一个 mask 都不加，
+     否则首尾那行会被白白淡掉。尺寸沿用它的默认值：上/左 12px、下/右 16px。
+     例外：产品列表在窄态是压在内容上的浮层，mask 会把浮层自身连同不透明底色一起
+     裁成半透明，底下那排内容就透出来了——这一态干脆不淡出（分组表头本来就 sticky），
+     只有宽态它在流里时（.split.wide）才跟表格、图表、年份条一样挂 mask。 */
+  var FADE_TOP = 12, FADE_BOTTOM = 16, FADE_LEFT = 12, FADE_RIGHT = 16;
+  var SCROLLERS = '.alist, .table-wrap, .chart-scroll, .mp-years';
+  var fadeSeen = new WeakSet();
+  var fadeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(function (entries) {
+        entries.forEach(function (entry) { syncFade(entry.target); });
+      })
+    : null;
+
+  function gradient(direction, fadeStart, startSize, fadeEnd, endSize) {
+    // 与 ScrollArea 相同的停靠点，重复的停靠点去掉（只淡出一侧时首尾就是 0/100%）
+    var stops = [];
+    [fadeStart ? 'transparent 0px' : 'black 0px',
+     fadeStart ? 'black ' + startSize + 'px' : 'black 0px',
+     fadeEnd ? 'black calc(100% - ' + endSize + 'px)' : 'black 100%',
+     fadeEnd ? 'transparent 100%' : 'black 100%'].forEach(function (s) {
+      if (stops.indexOf(s) < 0) stops.push(s);
+    });
+    return 'linear-gradient(to ' + direction + ', ' + stops.join(', ') + ')';
+  }
+
+  function clearMask(el) {
+    el.style.maskImage = '';
+    el.style.webkitMaskImage = '';
+    el.style.maskComposite = '';
+    el.style.webkitMaskComposite = '';
+  }
+
+  function syncFade(el) {
+    var isList = el.classList.contains('alist');
+    var wideList = isList && !!el.closest('.split.wide');
+    // 窄态浮层什么都不挂（mask 会连底色一起裁透明）；宽态列表改用叠加渐变（.alist-fade）
+    if (isList && !wideList) {
+      el.classList.remove('fade-top', 'fade-bottom');
+      clearMask(el);
+      return;
+    }
+    var y = el.scrollHeight - el.clientHeight > 1;
+    var x = el.scrollWidth - el.clientWidth > 1;
+    var top = y && el.scrollTop > 1;
+    var bottom = y && el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    if (wideList) {
+      // 宽态：只切 class，由两片渐变去淡出，绝不再裁切元素本身。
+      // 顶部那片要落在 sticky 分组表头下沿（表头高度随字号变，量出来给 CSS 用）。
+      var head = el.querySelector('.agh');
+      if (head) el.style.setProperty('--agh-h', Math.round(head.getBoundingClientRect().height) + 'px');
+      el.classList.toggle('fade-top', top);
+      el.classList.toggle('fade-bottom', bottom);
+      clearMask(el);
+      return;
+    }
+    var left = x && el.scrollLeft > 1;
+    var right = x && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    var masks = [];
+    if (top || bottom) masks.push(gradient('bottom', top, FADE_TOP, bottom, FADE_BOTTOM));
+    if (left || right) masks.push(gradient('right', left, FADE_LEFT, right, FADE_RIGHT));
+    if (!masks.length) {
+      clearMask(el);
+      return;
+    }
+    var value = masks.join(', ');
+    el.style.maskImage = value;
+    el.style.webkitMaskImage = value;
+    // 两个方向同时淡出时按交集合成，避免一层的实心部分把另一层的淡出盖掉
+    el.style.maskComposite = masks.length > 1 ? 'intersect' : '';
+    el.style.webkitMaskComposite = masks.length > 1 ? 'source-in' : '';
+  }
+
+  function bindFades() {
+    Array.prototype.forEach.call(document.querySelectorAll(SCROLLERS), function (el) {
+      if (!fadeSeen.has(el)) {
+        fadeSeen.add(el);
+        el.addEventListener('scroll', function () { syncFade(el); }, { passive: true });
+        if (fadeObserver) fadeObserver.observe(el);
+      }
+      syncFade(el);
+    });
+  }
+
+  addEventListener('resize', function () { applyTrack(); });
+
+  tabs.addEventListener('click', function (e) {
+    var button = e.target && e.target.closest && e.target.closest('[data-tab]');
+    if (!button) return;
+    var t = button.getAttribute('data-tab');
+    state.tab = t;
+    Array.prototype.forEach.call(tabs.children, function (el) {
+      var active = el.getAttribute('data-tab') === t;
+      el.className = 'tab' + (active ? ' on' : '');
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    closePicker();
+    syncChrome();
+    refresh();
+  });
+
+  // 悬停、键盘焦点与触摸提示（与独立报表同一交互）
+  (function () {
+    var tip = document.getElementById('tip');
+    var cur = null;
+    function fill(el) {
+      var parts = (el.getAttribute('data-tip') || '').split('||');
+      tip.textContent = '';
+      var h = document.createElement('div'); h.className = 'tt'; h.textContent = parts[0]; tip.appendChild(h);
+      parts.slice(1).forEach(function (r) {
+        var i = r.indexOf(':');
+        var row = document.createElement('div'); row.className = 'tr';
+        if (i < 0) row.textContent = r;
+        else {
+          row.appendChild(document.createTextNode(r.slice(0, i)));
+          var b = document.createElement('b'); b.textContent = r.slice(i + 1); row.appendChild(b);
+        }
+        tip.appendChild(row);
+      });
+    }
+    function place(x, y) {
+      var w = tip.offsetWidth, h = tip.offsetHeight;
+      var l = x + 14, t = y + 16;
+      if (l + w > innerWidth - 8) l = x - w - 14;
+      if (t + h > innerHeight - 8) t = y - h - 14;
+      tip.style.left = Math.max(8, l) + 'px'; tip.style.top = Math.max(8, t) + 'px';
+    }
+    function show(el, x, y) {
+      if (el !== cur) { cur = el; fill(el); }
+      tip.style.display = 'block'; place(x, y);
+    }
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target && e.target.closest && e.target.closest('[data-tip]');
+      if (!el) { tip.style.display = 'none'; cur = null; return; }
+      show(el, e.clientX, e.clientY);
+    });
+    document.addEventListener('mousemove', function (e) { if (cur) place(e.clientX, e.clientY); });
+    document.addEventListener('focusin', function (e) {
+      var el = e.target && e.target.closest && e.target.closest('[data-tip]');
+      if (el) { var r = el.getBoundingClientRect(); show(el, r.left + r.width / 2, r.top + r.height / 2); }
+    });
+    document.addEventListener('focusout', function () { tip.style.display = 'none'; cur = null; });
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'touch') return;
+      var el = e.target && e.target.closest && e.target.closest('[data-tip]');
+      if (el) show(el, e.clientX, e.clientY);
+    });
+    document.addEventListener('scroll', function () { tip.style.display = 'none'; cur = null; }, true);
+  })();
+
+  if (api && api.onMessage) {
+    api.onMessage(onMessage);
+    api.postMessage({ type: 'ready' });
+  } else {
+    showError('请在 Finch 面板中打开本页面。');
+  }
+})();
+</script>
+</body>
+</html>

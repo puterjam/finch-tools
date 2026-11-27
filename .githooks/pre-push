@@ -1,0 +1,40 @@
+#!/bin/sh
+# push 前跑一遍仓库隐私闸门：真实机构名/持仓名/金额、家目录用户名，
+# 命中就拦下这次 push（规则见 finch-family-finance/scripts/lib/privacy-scan.mjs）。
+#
+# 启用一次即可（在仓库根执行）：
+#   git config core.hooksPath .githooks
+# 临时跳过：
+#   git push --no-verify
+set -e
+
+root=$(git rev-parse --show-toplevel)
+gate="$root/finch-family-finance/scripts/check-repo.mjs"
+
+if [ ! -f "$gate" ]; then
+  echo "pre-push: 没找到 $gate，跳过隐私检查" >&2
+  exit 0
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-push: 没有 node，跳过隐私检查" >&2
+  exit 0
+fi
+
+echo "pre-push: 跑仓库隐私闸门 check:repo …"
+if ! node "$gate"; then
+  cat >&2 <<'EOF'
+
+✗ 隐私闸门没通过，这次 push 已取消。
+
+  要推出去的内容里有真实机构名 / 真实金额 / 家目录用户名，或者本地黑名单还没配。
+  黑名单一次性配置（只留本机，不入库）：
+    cp finch-family-finance/scripts/privacy-blocklist.example.json \
+       finch-family-finance/scripts/privacy-blocklist.local.json
+  然后把真实机构名与金额填进去。
+
+  确实要跳过这一次：git push --no-verify
+EOF
+  exit 1
+fi
+echo "pre-push: 隐私闸门通过"

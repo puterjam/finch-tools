@@ -4,3 +4,7 @@ node_modules/
 .env
 .env.*
 dist/
+
+# 本机私有的隐私黑名单（真实机构名/金额），一律不入库
+*.local.json
+**/scripts/data/local.json

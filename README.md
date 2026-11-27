@@ -11,6 +11,7 @@ Mini tools that extend [Finch](https://finchwork.app/) with focused, user-facing
 - [`finch-ego-lite`](./finch-ego-lite/) — lets Finch browse the web in isolated [Ego Lite](https://lite.ego.app/) task spaces while users follow, inspect, and take over its pages.
 - [`finch-helper`](./finch-helper/) — an assistant that answers questions about Finch usage, features and mini tool development from the official documentation knowledge base.
 - [`finch-delivery`](./finch-delivery/) — tracks and browses deliverables (Markdown, Word, PPT, PDF, Excel, web pages, images) produced by the AI across all sessions, with a card gallery Panel and Markdown text previews.
+- [`finch-family-finance`](./finch-family-finance/) — turns a monthly family asset inventory into a proper balance sheet: the AI records snapshots from screenshots or a spreadsheet, and a read-only panel plus an HTML report track net worth, liquidity tiers, passive-income coverage, mortgage safety line and concentration over time.
 - [`finch-multi-agent`](./finch-multi-agent/) — splits one goal into parallel sub-agent Sessions, run right inside the current conversation, coordinating through immutable artifacts, versioned reports and structured handoffs.
 - [`finch-dataview`](./finch-dataview/) — treats Markdown notes as a database: one record per file, frontmatter as typed fields, and views the AI and you edit at the same time.
 - [`finch-skin-studio`](./finch-skin-studio/) — sets the Home background image and tiling, saves AI-designed or current color schemes as custom skins, and switches between 6 built-in and custom skins from a card gallery Panel.
@@ -36,6 +37,7 @@ Mini tools that extend [Finch](https://finchwork.app/) with focused, user-facing
 - [`finch-ego-lite`](./finch-ego-lite/)：让 Finch 在独立的 [Ego Lite](https://lite.ego.app/) 任务空间中浏览网页，用户可以查看、接管并关闭 Agent 的页面。
 - [`finch-helper`](./finch-helper/)：一个基于官方文档知识库回答 Finch 用法、功能与小程序开发问题的助手。
 - [`finch-delivery`](./finch-delivery/)：记录和浏览 AI 生成的交付物（Markdown、Word、PPT、PDF、Excel、网页、图片），以卡片画廊面板展示，支持 Markdown 文字预览和跨会话浏览。
+- [`finch-family-finance`](./finch-family-finance/)：把每月家庭资产盘点变成一张真正的资产负债表——AI 从截图或表格录入快照，只读面板和 HTML 报表跟踪净资产、流动性分层、被动收入覆盖度、房贷安全线与集中度。
 - [`finch-multi-agent`](./finch-multi-agent/)：在当前对话里把一个目标拆成多个并行的子智能体会话，通过不可变产物、版本化报告和结构化交接协作。
 - [`finch-dataview`](./finch-dataview/)：把 Markdown 笔记当数据库——一条记录一个文件，frontmatter 是类型化字段，AI 和你在同一份视图上同时改。
 - [`finch-yuanbao-search`](./finch-yuanbao-search/)：用腾讯云元宝搜索做联网检索，返回带标题、链接、来源站点、时间和摘要的排序结果，让 AI 能给出查过的出处。

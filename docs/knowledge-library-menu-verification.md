@@ -27,7 +27,7 @@
 
 ## 交付
 
-- 安装包：`/Users/noveiros/workspace/finch-tools/finch-knowledge-0.26.1-library-menu.fapp`
+- 安装包：`~/workspace/finch-tools/finch-knowledge-0.26.1-library-menu.fapp`
 - 大小：614164 字节；27 个文件。
 - SHA-256：`46697f5735fd565456e41261beb2f901d4cb715e8aeebc3c7aa72153b7246515`
 - 双击或拖入 Finch 主窗口后，由用户确认安装并审查权限、启用。本次未安装、未替换现有安装、未发布 npm、未提交或推送；旧安装包、既有工作区改动和 `stash@{0}` 均保留。

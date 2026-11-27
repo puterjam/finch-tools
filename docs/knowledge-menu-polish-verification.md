@@ -24,7 +24,7 @@
 
 ## 安装包
 
-路径：`/Users/noveiros/workspace/finch-tools/finch-knowledge-0.26.2-menu-polish.fapp`
+路径：`~/workspace/finch-tools/finch-knowledge-0.26.2-menu-polish.fapp`
 
 大小：614347 字节。
 
@@ -42,7 +42,7 @@ SHA-256：`338a819d3ea0c9532c380ace6f8ec8d415ade59ca25520ea9a1613f88e27bc31`
 
 真实 Chromium 新增断言：520/820/1200px，每个宽度分别检查选中与未选中库，真实鼠标依次移至名称、改名、移除区域，确认父行背景等于主题 hover 色、所有子按钮背景透明。完整测试再次通过：396 通过、0 失败、5 项 Windows 专属跳过；typecheck、doctor、diff check 通过。
 
-新包：`/Users/noveiros/workspace/finch-tools/finch-knowledge-0.26.3-row-hover.fapp`，614424 字节、27 文件。
+新包：`~/workspace/finch-tools/finch-knowledge-0.26.3-row-hover.fapp`，614424 字节、27 文件。
 
 SHA-256：`5b8b4abe64f93254e8a7899a9abcf341367591cfefb8408b2f771c6cc29765f4`。
 
@@ -56,7 +56,7 @@ SHA-256：`5b8b4abe64f93254e8a7899a9abcf341367591cfefb8408b2f771c6cc29765f4`。
 - 新浏览器断言覆盖：主题选中 hover 不等于中性 hover、所有宽度下整行仅一层背景且无勾占位；全部资料中不支持格式的状态/操作互斥及零额外内边距；异常筛选在 520/820/1200px 下不支持、空文件与解析失败的互斥与离开恢复。旧的“异常 hover 强制显示原因”断言改为用户要求的互斥断言，仍保留完整原因、文字省略与行高检查。
 - 再次完整验证：401 项中 396 通过、0 失败、5 项 Windows 专属跳过；真实 Chromium、typecheck、doctor、diff check 均通过。
 
-安装包：`/Users/noveiros/workspace/finch-tools/finch-knowledge-0.26.4-index-status.fapp`，614355 字节、27 文件。
+安装包：`~/workspace/finch-tools/finch-knowledge-0.26.4-index-status.fapp`，614355 字节、27 文件。
 
 SHA-256：`001c6808ae6c7338a74a8730381aebab4b777ef566c01f34c89a5184d7b5d9b3`。
 
@@ -73,7 +73,7 @@ SHA-256：`001c6808ae6c7338a74a8730381aebab4b777ef566c01f34c89a5184d7b5d9b3`。
 - 测试按新要求从互斥断言改为两列常显状态/悬停操作断言；旧五列表头断言同步改为六列，并断言「操作」文案，不放宽生产守卫。
 - typecheck、完整 401 项测试（396 通过、0 失败、5 项 Windows 专属跳过）、真实 Chromium、doctor、diff check 通过。安装包 CRC 和全部 27 个运行文件逐字节校验通过。
 
-安装包：`/Users/noveiros/workspace/finch-tools/finch-knowledge-0.26.5-actions-column.fapp`，614466 字节。
+安装包：`~/workspace/finch-tools/finch-knowledge-0.26.5-actions-column.fapp`，614466 字节。
 
 SHA-256：`2a6270643ab6c7133ffe339ff1873cb62f42f6f7131f44ecc21bb2c9556e7fc9`。
 
@@ -89,7 +89,7 @@ SHA-256：`2a6270643ab6c7133ffe339ff1873cb62f42f6f7131f44ecc21bb2c9556e7fc9`。
 - 浏览器验证 520/820/1200px：状态与操作右边缘一致、按钮位于原状态范围，切换不改变标题宽度、行高和位置；仅四个可见表头加无标题尾槽，无独立操作列。完整异常原因与无障碍标签保留。
 - typecheck、401 项完整测试（396 通过、0 失败、5 项 Windows 专属跳过）、真实 Chromium、doctor、diff check 均通过；ZIP CRC 和全部 27 个运行文件逐字节匹配。
 
-安装包：`/Users/noveiros/workspace/finch-tools/finch-knowledge-0.26.7-shared-status.fapp`，614438 字节。
+安装包：`~/workspace/finch-tools/finch-knowledge-0.26.7-shared-status.fapp`，614438 字节。
 
 SHA-256：`231aeebda27b92169c08774242cad2383db346176dd749b1cd0de6b722788fcd`。
 
