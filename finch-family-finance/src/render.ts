@@ -148,6 +148,23 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .pie svg{width:100%;height:auto}
 .pie.pie-donut svg{max-width:270px;align-self:center;filter:drop-shadow(0 8px 16px rgba(15,23,42,.05))}
 .chart-scroll{width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding-bottom:2px}
+/* 轴标签一律走 HTML 层，不用 SVG <text>：.pie svg 是 width:100%，viewBox 会等比缩放，
+   <text font-size="12"> 在宽面板上被拉到 20 多 px、窄面板上又缩到几 px。
+   HTML 层是真 12px / font-weight 500，不随容器宽度变。
+   y 轴放在滚动区外面（x 横向滚动时它钉住不动），x 轴放在滚动区里面跟着图一起滚。
+   坐标一律用 viewBox 像素换算成百分比，所以 SVG 怎么缩放都对得齐网格线。 */
+.chart-wrap{display:flex;align-items:stretch;min-width:0}
+/* 图例必须在 .chart-wrap 外面：y 轴列靠 align-items:stretch 拿到和 SVG 一样高，
+   刻度是按 SVG 高度换算的百分比，图例一旦放进这一行，列就被撑高、刻度全部错位。 */
+.chart-block>.legend{padding-top:10px;border-top:1px solid var(--line)}
+.yaxis{position:relative;flex:0 0 auto;width:62px;pointer-events:none}
+.yaxis.right{width:48px}
+.yaxis span{position:absolute;right:10px;transform:translateY(-50%);font-size:12px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.yaxis.right span{right:auto;left:10px}
+.chart-scroll{flex:1 1 auto;min-width:0}
+.plot{position:relative}
+.xaxis{position:absolute;inset:0;pointer-events:none}
+.xaxis span{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:500;color:var(--fg3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .chart{min-width:0}
 .chart .legend{padding-top:10px;border-top:1px solid var(--line)}
 .legend{display:flex;flex-wrap:wrap;gap:7px 18px;font-size:11.5px}
@@ -603,7 +620,7 @@ export function netWorthChart(series: { month: string; net: number }[]): string 
   if (series.length < 2) return emptyState('至少需要两个月快照才能画出趋势线。', '趋势待形成');
   const H = 320;
   const W = 900;
-  const pad = { l: 74, r: 24, t: 24, b: 38 };
+  const pad = { l: 12, r: 16, t: 24, b: 34 };
   const vals = series.map((s) => s.net);
   const rawMin = Math.min(...vals);
   const rawMax = Math.max(...vals);
@@ -614,24 +631,19 @@ export function netWorthChart(series: { month: string; net: number }[]): string 
   const y = (v: number) => pad.t + (1 - (v - min) / (max - min || 1)) * (H - pad.t - pad.b);
   const pts = series.map((s, i) => `${x(i)},${y(s.net)}`).join(' ');
   const area = `${pad.l},${y(min)} ${pts} ${x(series.length - 1)},${y(min)}`;
-  const grid = [0, 0.25, 0.5, 0.75, 1]
-    .map((f) => {
-      const v = min + (max - min) * f;
-      const yy = y(v);
-      return `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="var(--line)" stroke-width=".8"/>
-<text x="${pad.l - 11}" y="${yy + 4}" font-size="12" fill="var(--fg3)" text-anchor="end">${(v / 10000).toFixed(0)}万</text>`;
-    })
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: min + (max - min) * f, y: y(min + (max - min) * f) }));
+  const grid = gridTicks
+    .map((t) => `<line x1="${pad.l}" y1="${t.y}" x2="${W - pad.r}" y2="${t.y}" stroke="var(--line)" stroke-width=".8"/>`)
     .join('');
+  const leftAxis = gridTicks.map((t) => ({ at: t.y, text: `${(t.v / 10000).toFixed(0)}万` }));
   const step = Math.max(1, Math.ceil(series.length / 9));
   const labels = series
     .map((s, i) =>
       i % step === 0 || i === series.length - 1
-        ? `<text x="${x(i)}" y="${H - 12}" font-size="12" fill="var(--fg3)" text-anchor="middle">${esc(
-            s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/'),
-          )}</text>`
-        : '',
+        ? { at: x(i), text: esc(s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/')) }
+        : null,
     )
-    .join('');
+    .filter((v): v is { at: number; text: string } => v !== null);
   const ref = series.length > 12
     ? `<polyline points="${series.slice(12).map((_, i) => `${x(i + 12)},${y(series[i].net)}`).join(' ')}" fill="none" stroke="var(--fg3)" stroke-width="1.4" stroke-dasharray="5 5" opacity=".75"/>`
     : '';
@@ -651,15 +663,53 @@ export function netWorthChart(series: { month: string; net: number }[]): string 
   const legend = `<div class="legend"><div class="lrow"><span class="dot" style="background:var(--accent)"></span><span class="lname">净资产</span></div>${
     ref ? '<div class="lrow"><span style="width:18px;border-top:1px dashed var(--fg3)"></span><span class="lname">去年同期</span></div>' : ''
   }</div>`;
-  return `<div class="chart-scroll"><div class="pie chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="净资产趋势">
+  return chartFrame({
+    W,
+    H,
+    left: leftAxis,
+    x: labels,
+    xAt: H - 14,
+    legend,
+    svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="净资产趋势">
 <defs><linearGradient id="net-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".015"/></linearGradient></defs>
 ${grid}<polygon points="${area}" fill="url(#net-area)"/>${ref}
 <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-${labels}${hover}<circle cx="${x(series.length - 1)}" cy="${y(last.net)}" r="4.5" fill="var(--accent)" stroke="var(--bg2)" stroke-width="2" pointer-events="none"/>
-</svg>${legend}</div></div>`;
+${hover}<circle cx="${x(series.length - 1)}" cy="${y(last.net)}" r="4.5" fill="var(--accent)" stroke="var(--bg2)" stroke-width="2" pointer-events="none"/>
+</svg>`,
+  });
+}
+
+/** 图表外框：y 轴固定在滚动区外，x 轴在滚动区内跟着横向滚动。
+ *  at 一律传 viewBox 像素坐标，内部换算成百分比，SVG 缩放后仍与网格线对齐。 */
+export function chartFrame(o: {
+  W: number;
+  H: number;
+  left?: { at: number; text: string }[];
+  right?: { at: number; text: string }[];
+  x?: { at: number; text: string }[];
+  xAt: number;
+  svg: string;
+  legend?: string;
+}): string {
+  const pct = (v: number, total: number) => `${((v / total) * 100).toFixed(3)}%`;
+  const axis = (items: { at: number; text: string }[] | undefined, right = false) =>
+    items?.length
+      ? `<div class="yaxis${right ? ' right' : ''}">${items
+          .map((it) => `<span style="top:${pct(it.at, o.H)}">${esc(it.text)}</span>`)
+          .join('')}</div>`
+      : '';
+  const xrow = o.x?.length
+    ? `<div class="xaxis">${o.x
+        .map((it) => `<span style="left:${pct(it.at, o.W)};top:${pct(o.xAt, o.H)}">${esc(it.text)}</span>`)
+        .join('')}</div>`
+    : '';
+  const left = axis(o.left);
+  const right = axis(o.right, true);
+  return `<div class="chart-block"><div class="chart-wrap">${left}<div class="chart-scroll"><div class="pie chart"><div class="plot">${o.svg}${xrow}</div></div></div>${right}</div>${o.legend ?? ''}</div>`;
 }
 
 /** 净资产（左轴，面积）+ 同比收益率（右轴，虚线）双轴合并图 */
+
 export function netWorthDualChart(
   series: { month: string; value: number }[],
   yoy: { month: string; value: number }[],
@@ -667,7 +717,7 @@ export function netWorthDualChart(
   if (series.length < 2) return emptyState('至少需要两个月快照才能画出趋势线。', '趋势待形成');
   const H = 340;
   const W = 900;
-  const pad = { l: 76, r: 62, t: 26, b: 38 };
+  const pad = { l: 12, r: 16, t: 26, b: 34 };
   const months = series.map((s) => s.month);
   const idx = new Map(months.map((m, i) => [m, i]));
   const nvals = series.map((s) => s.value);
@@ -684,23 +734,19 @@ export function netWorthDualChart(
   const vMax = vAbs;
   const yV = (v: number) => pad.t + (1 - (v - vMin) / (vMax - vMin)) * (H - pad.t - pad.b);
 
-  const grid = [0, 0.25, 0.5, 0.75, 1]
-    .map((f) => {
-      const v = nMin + (nMax - nMin) * f;
-      const yy = yN(v);
-      return `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="var(--line)" stroke-width=".8"/>` +
-        `<text x="${pad.l - 11}" y="${yy + 4}" font-size="12" fill="var(--fg3)" text-anchor="end">${(v / 10000).toFixed(0)}万</text>`;
-    })
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: nMin + (nMax - nMin) * f, y: yN(nMin + (nMax - nMin) * f) }));
+  const grid = gridTicks
+    .map(
+      (t) =>
+        `<line x1="${pad.l}" y1="${t.y}" x2="${W - pad.r}" y2="${t.y}" stroke="var(--line)" stroke-width=".8"/>`,
+    )
     .join('');
+  const leftAxis = gridTicks.map((t) => ({ at: t.y, text: `${(t.v / 10000).toFixed(0)}万` }));
+  const rightTicks = yoy.length ? [vMax, 0, -vMax] : [];
   const rightAxis = yoy.length
-    ? [vMax, 0, -vMax]
-        .map(
-          (v) =>
-            `<text x="${W - pad.r + 11}" y="${yV(v) + 4}" font-size="12" fill="var(--fg3)" text-anchor="start">${v > 0 ? '+' : ''}${v}%</text>`,
-        )
-        .join('') +
-      `<line x1="${pad.l}" y1="${yV(0)}" x2="${W - pad.r}" y2="${yV(0)}" stroke="var(--fg3)" stroke-width="1" stroke-dasharray="4 4" opacity=".55"/>`
+    ? `<line x1="${pad.l}" y1="${yV(0)}" x2="${W - pad.r}" y2="${yV(0)}" stroke="var(--fg3)" stroke-width="1" stroke-dasharray="4 4" opacity=".55"/>`
     : '';
+  const rightAxisLabels = rightTicks.map((v) => ({ at: yV(v), text: `${v > 0 ? '+' : ''}${v}%` }));
 
   const pts = series.map((s, i) => `${x(i)},${yN(s.value)}`).join(' ');
   const area = `${pad.l},${yN(nMin)} ${pts} ${x(series.length - 1)},${yN(nMin)}`;
@@ -708,12 +754,10 @@ export function netWorthDualChart(
   const labels = series
     .map((s, i) =>
       i % step === 0 || i === series.length - 1
-        ? `<text x="${x(i)}" y="${H - 12}" font-size="12" fill="var(--fg3)" text-anchor="middle">${esc(
-            s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/'),
-          )}</text>`
-        : '',
+        ? { at: x(i), text: esc(s.month.endsWith('-01') ? `${s.month.slice(0, 4)}年` : s.month.slice(2).replace('-', '/')) }
+        : null,
     )
-    .join('');
+    .filter((v): v is { at: number; text: string } => v !== null);
 
   const yoyLine = yoy.length
     ? `<polyline points="${yoy
@@ -742,12 +786,21 @@ export function netWorthDualChart(
     yoy.length ? '<div class="lrow"><span style="width:18px;border-top:2px dashed #f59e0b"></span><span class="lname">同比收益率（右轴）</span></div>' : ''
   }</div>`;
 
-  return `<div class="chart-scroll"><div class="pie chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="净资产趋势与同比收益率">
+  return chartFrame({
+    W,
+    H,
+    left: leftAxis,
+    right: rightAxisLabels,
+    x: labels,
+    xAt: H - 14,
+    legend,
+    svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="净资产趋势与同比收益率">
 <defs><linearGradient id="net-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".26"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".015"/></linearGradient></defs>
 ${grid}${rightAxis}<polygon points="${area}" fill="url(#net-area)"/>
 <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-${yoyLine}${yoyDots}${labels}${hover}<circle cx="${x(series.length - 1)}" cy="${yN(last.value)}" r="4.5" fill="var(--accent)" stroke="var(--bg2)" stroke-width="2" pointer-events="none"/>
-</svg>${legend}</div></div>`;
+${yoyLine}${yoyDots}${hover}<circle cx="${x(series.length - 1)}" cy="${yN(last.value)}" r="4.5" fill="var(--accent)" stroke="var(--bg2)" stroke-width="2" pointer-events="none"/>
+</svg>`,
+  });
 }
 
 /** 原币是次要信息：现金类（price=1）有 qty/unit 且不是人民币时给一个 data-tip，
@@ -838,7 +891,7 @@ export function multiLineChart(
   if (all.length < 2) return emptyState('至少积累两个月数据后，这里会展示变化趋势。', '趋势待形成');
   const H = opts.height ?? 320;
   const W = 900;
-  const pad = { l: 82, r: 24, t: 24, b: 38 };
+  const pad = { l: 12, r: 16, t: 20, b: 34 };
   const months = [...new Set(series.flatMap((s) => s.points.map((p) => p.month)))].sort();
   const rawMin = Math.min(...all.map((p) => p.value));
   const rawMax = Math.max(...all.map((p) => p.value));
@@ -853,23 +906,25 @@ export function multiLineChart(
   const monthNumber = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
   const gradientId = `area-${++chartSequence}`;
 
-  const grid = [0, 0.25, 0.5, 0.75, 1]
-    .map((f) => {
-      const v = min + span * f;
-      return `<line x1="${pad.l}" y1="${y(v)}" x2="${W - pad.r}" y2="${y(v)}" stroke="var(--line)" stroke-width=".8"/>` +
-        `<text x="${pad.l - 11}" y="${y(v) + 4}" font-size="12" fill="var(--fg3)" text-anchor="end">${esc(fmtv(v))}</text>`;
-    })
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: min + span * f, y: y(min + span * f) }));
+  const grid = gridTicks
+    .map(
+      (t) => `<line x1="${pad.l}" y1="${t.y}" x2="${W - pad.r}" y2="${t.y}" stroke="var(--line)" stroke-width=".8"/>`,
+    )
     .join('');
+  const leftAxis = gridTicks.map((t) => ({ at: t.y, text: fmtv(t.v) }));
   const zero = rawMin < 0 && rawMax > 0
     ? `<line x1="${pad.l}" y1="${y(0)}" x2="${W - pad.r}" y2="${y(0)}" stroke="var(--fg3)" stroke-width="1" stroke-dasharray="4 4" opacity=".7"/>`
     : '';
 
   const step = Math.max(1, Math.ceil(months.length / 9));
   const labels = months
-    .map((m, i) => (i % step === 0 || i === months.length - 1
-      ? `<text x="${x(i)}" y="${H - 12}" font-size="12" fill="var(--fg3)" text-anchor="middle">${esc(m.slice(2).replace('-', '/'))}</text>`
-      : ''))
-    .join('');
+    .map((m, i) =>
+      i % step === 0 || i === months.length - 1
+        ? { at: x(i), text: esc(m.slice(2).replace('-', '/')) }
+        : null,
+    )
+    .filter((v): v is { at: number; text: string } => v !== null);
 
   const lines = series
     .map((s) => {
@@ -913,9 +968,17 @@ export function multiLineChart(
     .map((s) => `<div class="lrow"><span class="dot" style="background:${s.color}"></span><span class="lname">${esc(s.label)}</span></div>`)
     .join('');
 
-  return `<div class="chart-scroll"><div class="pie chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map((s) => s.label).join('、'))}趋势">
+  return chartFrame({
+    W,
+    H,
+    left: leftAxis,
+    x: labels,
+    xAt: H - 12,
+    legend: `<div class="legend">${legend}</div>`,
+    svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map((s) => s.label).join('、'))}趋势">
 <defs><linearGradient id="${gradientId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${series[0]?.color ?? 'var(--accent)'}" stop-opacity=".22"/><stop offset="1" stop-color="${series[0]?.color ?? 'var(--accent)'}" stop-opacity=".01"/></linearGradient></defs>
-${grid}${zero}${lines}${hover}${labels}</svg><div class="legend">${legend}</div></div></div>`;
+${grid}${zero}${lines}${hover}</svg>`,
+  });
 }
 
 /** 资产健康度：大数字卡片，红黄绿用左边框 + 数字颜色区分 */
