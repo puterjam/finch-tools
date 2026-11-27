@@ -1,6 +1,6 @@
 {
   "name": "finch-family-finance",
-  "version": "0.9.18",
+  "version": "0.9.19",
   "description": "Monthly family balance-sheet snapshots: the AI records them, a read-only panel and HTML report visualize net worth, liquidity, passive income coverage and mortgage safety.",
   "author": {
     "name": "PuterJam",

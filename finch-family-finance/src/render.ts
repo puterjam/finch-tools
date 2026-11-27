@@ -124,7 +124,7 @@ tr.total td{font-weight:680;border-top:1px solid var(--fg3);border-bottom:none;b
 .two>.section{margin:0;display:flex;flex-direction:column}
 .two>.section>.pie{flex:1 1 auto;justify-content:center}
 svg{display:block;width:100%;height:auto;overflow:visible}
-.empty,.state{padding:36px 20px;text-align:center;color:var(--fg3);border:1px dashed var(--line);border-radius:12px;background:var(--bg)}
+.empty,.state{padding:36px 20px;text-align:center;color:var(--fg3);border:1px dashed var(--line);border-radius:12px;background:var(--bg);margin:12px 0}
 .state-icon{width:30px;height:30px;margin:0 auto 10px;opacity:.65}
 /* 空库首屏的引导卡片：扁平、只有 1px 描边，配色全部走皮肤变量 */
 .onboard{padding:4px 0 8px}
