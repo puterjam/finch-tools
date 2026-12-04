@@ -675,11 +675,11 @@ panelSent = sent;
   const settingsItems = await menus.settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' });
   const settingsIds = settingsItems.map((item) => item.id);
   check('Composer menu holds the generation defaults', composerIds.join(',') === 'set-model,set-quality,set-size', composerIds.join(','));
-  check('Composer menu no longer offers the endpoint', !composerIds.includes('set-api-key') && !composerIds.some((id) => id.startsWith('source:')));
-  check('Toolcase settings menu holds the endpoint', settingsIds.join(',') === 'set-api-key,source:openai,source:azure,source:custom,set-proxy,test-connection', settingsIds.join(','));
-  check('key status is reported in the settings menu', settingsItems[0].description === locale['status.notSet'], settingsItems[0].description);
-  check('the proxy row says when nothing is configured', settingsItems[4].description === locale['proxy.direct'], settingsItems[4].description);
-  check('the test row explains itself before the first run', settingsItems[5].description === locale['menu.test.desc'], settingsItems[5].description);
+  check('Composer menu no longer offers the endpoint', !composerIds.includes('endpoint-settings') && !composerIds.some((id) => id.startsWith('source:')));
+  check('Toolcase settings menu holds the endpoint', settingsIds.join(',') === 'endpoint-settings,set-proxy,test-connection', settingsIds.join(','));
+  check('the endpoint row reports the source and key state', settingsItems[0].description === `${locale['source.openai']} · ${locale['status.notSet']}`, settingsItems[0].description);
+  check('the proxy row says when nothing is configured', settingsItems[1].description === locale['proxy.direct'], settingsItems[1].description);
+  check('the test row explains itself before the first run', settingsItems[2].description === locale['menu.test.desc'], settingsItems[2].description);
 
   // Submenus instead of a dialog: one hover, one click, no confirm step.
   const modelRow = composerMenu.find((item) => item.id === 'set-model');
@@ -1269,71 +1269,91 @@ panelSent = sent;
   const settings = menus.settings;
   const dialogs = [];
   const originalDialog = ctx.ui.showModalDialog;
-  ctx.ui.showModalDialog = async (spec) => { dialogs.push(spec); return { action: 'dismissed' }; };
-  await settings.execute({}, 'source:azure');
-  check('the Azure row asks for the resource, not a region', dialogs.at(-1)?.fields?.[0]?.key === 'endpoint', JSON.stringify(dialogs.at(-1)));
-  check('the Azure dialog explains the completion rule', String(dialogs.at(-1)?.description ?? '').includes('openai.azure.com'), String(dialogs.at(-1)?.description));
-
-  // A wrong host is refused with a message instead of being stored as a relay.
-  const before = calls.length;
-  ctx.ui.showModalDialog = async (spec) => {
+  // The whole endpoint is one form: source, address and key. Answering with a
+  // fresh spec each time makes a validation re-open visible as a second entry.
+  const answer = (values, action = 'save') => async (spec) => {
     dialogs.push(spec);
-    if (spec.fields?.[0]?.key === 'endpoint') return { action: 'save', values: { endpoint: 'https://relay.example.com/v1' } };
-    return { action: 'ok' };
+    return spec.fields ? { action, values } : { action: 'ok' };
   };
-  await settings.execute({}, 'source:azure');
-  check('a non-Azure host is not stored as Azure', (await store.get('baseUrl')) === undefined, String(await store.get('baseUrl')));
-  check('the refusal is explained to the user', String(dialogs.at(-1)?.message ?? '').includes('relay.example.com'), String(dialogs.at(-1)?.message));
 
-  // Saving a resource name stores the completed endpoint.
-  ctx.ui.showModalDialog = async (spec) => {
-    dialogs.push(spec);
-    return spec.fields?.[0]?.key === 'endpoint'
-      ? { action: 'save', values: { endpoint: 'oai-imggen-test' } }
-      : { action: 'ok' };
-  };
-  await settings.execute({}, 'source:azure');
-  check('the completed endpoint is stored', (await store.get('baseUrl')) === azureFull, String(await store.get('baseUrl')));
-  const azureRows = await settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' });
-  check('the Azure row marks itself in use', azureRows.find((item) => item.id === 'source:azure').description === locale['source.current'].replace('{url}', azureFull), azureRows.find((item) => item.id === 'source:azure').description);
-  check('the other sources are not marked', azureRows.filter((item) => item.id.startsWith('source:') && item.description.startsWith(locale['source.current'].split('{url}')[0].trim())).length === 1);
+  ctx.ui.showModalDialog = answer({ source: 'azure', endpoint: 'oai-imggen-test', apiKey: 'sk-typed' });
+  await settings.execute({}, 'endpoint-settings');
+  const form = dialogs.at(-1);
+  const fields = form.fields ?? [];
+  check('the endpoint row opens a single form', fields.length === 3, JSON.stringify(dialogs.map((d) => (d.fields ?? []).map((f) => f.key))));
+  check('the form asks source, address and key', fields.map((f) => f.key).join(',') === 'source,endpoint,apiKey', fields.map((f) => f.key).join(','));
+  check('the source is a select with three presets', fields[0].type === 'select' && fields[0].options.map((option) => option.value).join(',') === 'openai,azure,custom', JSON.stringify(fields[0]));
+  check('the address field is free text', fields[1].type === 'text');
+  check('the key is a secret password field', fields[2].type === 'password' && fields[2].secret === true);
+  check('there is no region field to fill in', !fields.some((field) => /region/i.test(field.key) || String(field.label).includes('区域')));
+  check('the address field explains both sources', String(fields[1].description ?? '').includes('openai.azure.com'), String(fields[1].description));
+  check('a bare resource name is stored completed', (await store.get('baseUrl')) === azureFull, String(await store.get('baseUrl')));
+  check('the typed key is stored with it', (await store.get('openaiApiKey')) === 'sk-typed', String(await store.get('openaiApiKey')));
 
-  // Switching source must refresh the toolbar too: that stale list is exactly
-  // what a user reported still showing Image 2.6 after moving to Azure.
+  // The row summarises, it does not dump the URL.
+  const rowsAfterSave = await settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' });
+  const endpointRow = rowsAfterSave.find((item) => item.id === 'endpoint-settings');
+  check('the row shows "Azure · resource"', endpointRow.description === `${locale['source.azure']} · oai-imggen-test`, endpointRow.description);
+  check('the row never spills the full URL', !String(endpointRow.description).includes('https://'), endpointRow.description);
+  check('endpoint, proxy and test are the only three rows', rowsAfterSave.map((item) => item.id).join(',') === 'endpoint-settings,set-proxy,test-connection', rowsAfterSave.map((item) => item.id).join(','));
+
+  // Re-opening pre-fills what is in use, and leaving the key blank keeps it.
+  dialogs.length = 0;
+  ctx.ui.showModalDialog = answer({ source: 'azure', endpoint: '', apiKey: '' });
+  await settings.execute({}, 'endpoint-settings');
+  check('the form pre-fills the current endpoint', dialogs[0].fields[1].default === azureFull, String(dialogs[0].fields[1].default));
+  check('clearing the address is refused, not applied', (await store.get('baseUrl')) === azureFull, String(await store.get('baseUrl')));
+  check('the refusal keeps asking instead of storing', dialogs.filter((entry) => entry.fields).length === 3 && !dialogs.at(-1).fields, JSON.stringify(dialogs.map((entry) => !!entry.fields)));
+  check('the refusal explains itself', String(dialogs.at(-1)?.message ?? '').includes(locale['dialog.endpoint.needAddress'].slice(0, 6)), String(dialogs.at(-1)?.message));
+  check('an empty key keeps the saved one', (await store.get('openaiApiKey')) === 'sk-typed', String(await store.get('openaiApiKey')));
+
+  // A wrong host is refused with the reason instead of being stored as a relay.
+  dialogs.length = 0;
+  ctx.ui.showModalDialog = answer({ source: 'azure', endpoint: 'https://relay.example.com/v1', apiKey: '' });
+  await settings.execute({}, 'endpoint-settings');
+  check('a non-Azure host is not stored as Azure', (await store.get('baseUrl')) === azureFull, String(await store.get('baseUrl')));
+  check('the wrong host is explained', String(dialogs.at(-1)?.message ?? '').includes('relay.example.com'), String(dialogs.at(-1)?.message));
+
+  // Custom keeps its own rules, and the row shows only the host.
+  await store.delete('baseUrl');
+  ctx.ui.showModalDialog = answer({ source: 'custom', endpoint: 'https://relay.example.com/v1/', apiKey: '' });
+  await settings.execute({}, 'endpoint-settings');
+  check('a custom relay is stored normalized', (await store.get('baseUrl')) === 'https://relay.example.com/v1', String(await store.get('baseUrl')));
+  const relayRow = (await settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' })).find((item) => item.id === 'endpoint-settings');
+  check('the row shows the relay host', relayRow.description === `${locale['source.custom']} · relay.example.com`, relayRow.description);
+
+  dialogs.length = 0;
+  ctx.ui.showModalDialog = answer({ source: 'custom', endpoint: 'not a url', apiKey: '' });
+  await settings.execute({}, 'endpoint-settings');
+  check('a broken custom URL is refused', (await store.get('baseUrl')) === 'https://relay.example.com/v1', String(await store.get('baseUrl')));
+  check('and that refusal is explained too', String(dialogs.at(-1)?.message ?? '').includes('not a url'), String(dialogs.at(-1)?.message));
+
+  // Cancelling leaves everything alone.
+  ctx.ui.showModalDialog = answer({ source: 'azure', endpoint: 'oai-imggen-test' }, 'cancel');
+  await settings.execute({}, 'endpoint-settings');
+  check('cancelling changes nothing', (await store.get('baseUrl')) === 'https://relay.example.com/v1', String(await store.get('baseUrl')));
+
+  // Saving refreshes the toolbar, and a model the new endpoint cannot serve is
+  // announced and dropped — that stale list is what a user reported seeing.
   const updatesBefore = menus.notifyUpdates;
   await store.set('defaultModel', 'gpt-image-2.6-flare');
-  ctx.ui.showModalDialog = async (spec) => { dialogs.push(spec); return { action: 'ok' }; };
-  await settings.execute({}, 'source:openai');
-  check('switching source notifies the Composer toolbar', menus.notifyUpdates > updatesBefore, `${updatesBefore} → ${menus.notifyUpdates}`);
-
-  const saveAzure = async (spec) => {
-    dialogs.push(spec);
-    return spec.fields?.[0]?.key === 'endpoint'
-      ? { action: 'save', values: { endpoint: 'oai-imggen-test' } }
-      : { action: 'ok' };
-  };
-  ctx.ui.showModalDialog = saveAzure;
-  await settings.execute({}, 'source:azure');
+  ctx.ui.showModalDialog = answer({ source: 'azure', endpoint: 'oai-imggen-test', apiKey: '' });
+  await settings.execute({}, 'endpoint-settings');
+  check('saving the endpoint notifies the Composer toolbar', menus.notifyUpdates > updatesBefore, `${updatesBefore} → ${menus.notifyUpdates}`);
+  check('an unusable default model is dropped, not kept', (await store.get('defaultModel')) === undefined, String(await store.get('defaultModel')));
+  check('the model change is announced', dialogs.some((entry) => String(entry.message ?? '').includes('gpt-image-2.6-flare')), JSON.stringify(dialogs.at(-1)));
   const menuAfterSwitch = await menus.composer['image-gen-settings'].getMenu({});
   check('the toolbar no longer lists 2.6 after switching to Azure', !menuAfterSwitch.find((item) => item.id === 'set-model').children.some((child) => /2\.6/.test(child.id)), menuAfterSwitch.find((item) => item.id === 'set-model').children.map((child) => child.id).join(','));
 
-  // The 2.6 override cannot survive a move to an endpoint without it: the tool
-  // says so and falls back to that endpoint's own default.
-  await store.set('defaultModel', 'gpt-image-2.6-flare');
-  await settings.execute({}, 'source:azure');
-  check('an unusable default model is dropped, not kept', (await store.get('defaultModel')) === undefined, String(await store.get('defaultModel')));
-  const adjustedMessage = dialogs.filter((spec) => String(spec.message ?? '').includes('gpt-image-2.6-flare')).at(-1);
-  check('the model change is announced', !!adjustedMessage, JSON.stringify(dialogs.at(-1)));
-
-  // A model both endpoints serve is left alone.
+  // A model both endpoints serve survives, and the official source clears the URL.
   await store.set('defaultModel', 'gpt-image-2.5-flare');
-  await settings.execute({}, 'source:openai');
+  ctx.ui.showModalDialog = answer({ source: 'openai', endpoint: '', apiKey: '' });
+  await settings.execute({}, 'endpoint-settings');
   check('a model both endpoints have is kept', (await store.get('defaultModel')) === 'gpt-image-2.5-flare', String(await store.get('defaultModel')));
+  check('the official source clears the stored endpoint', (await store.get('baseUrl')) === undefined, String(await store.get('baseUrl')));
   await store.delete('defaultModel');
-
-  // Back to official clears the override, so the build's default keeps applying.
-  await settings.execute({}, 'source:openai');
-  check('the OpenAI row clears the stored endpoint', (await store.get('baseUrl')) === undefined, String(await store.get('baseUrl')));
+  const officialRow = (await settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' })).find((item) => item.id === 'endpoint-settings');
+  check('the official row needs no address detail', officialRow.description === locale['source.openai'], officialRow.description);
   ctx.ui.showModalDialog = originalDialog;
 }
 

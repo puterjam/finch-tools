@@ -42,11 +42,11 @@ Editing needs a Composer to write into, so the editor opens from a session panel
 ## Setup
 
 1. Install and enable this mini tool in Finch's Toolcase.
-2. On the image tool card in Toolcase, click its **settings** (gear) menu → **OpenAI API Key**, paste your key, and save. The same menu holds the endpoint as three sources — **OpenAI (official)**, **Azure OpenAI** and **Custom / relay** — and the active one says so:
-   - **OpenAI (official)** uses `https://api.openai.com/v1`. Nothing to type.
-   - **Azure OpenAI** asks only for the resource: type `oai-imggen-test` (or its host) and the address is completed to `https://oai-imggen-test.openai.azure.com/openai/v1`; a full URL is used as given. There is no region to pick — the resource fixes its region when it is created. Azure takes a *deployment name* (no dots) in the model field and carries image generation only up to Image 2.5, so there is no GIF or SVG: the tool caps the model at what the endpoint serves, sends the deployment spelling (`gpt-image-2.5-flare` → `gpt-image-2-5-flare`), and refuses gif/svg up front with the reason instead of failing 404. **Test Connection** lists the model ids the resource reports, so you can check the deployment name before spending anything.
-   - **Custom / relay** keeps the free-text field for any OpenAI-compatible proxy or relay.
-   Switching sources re-checks the default model: if the new endpoint cannot serve it, you get a message and that endpoint's own default takes over — never a silent change.
+2. On the image tool card in Toolcase, click its **settings** (gear) menu → **Endpoint settings**. One dialog holds everything about the endpoint — **source**, **address** and **API Key**:
+   - **OpenAI (official)** uses `https://api.openai.com/v1`. Leave the address empty.
+   - **Azure OpenAI** asks only for the resource: type `oai-imggen-test` (or its host) and the address is completed to `https://oai-imggen-test.openai.azure.com/openai/v1`; a full URL is used as given. There is no region to pick — the resource fixes its region when it is created. Azure takes a *deployment name* (no dots) in the model field and carries image generation only up to Image 2.5, so there is no GIF or SVG: the tool caps the model at what the endpoint serves, sends the deployment spelling (`gpt-image-2.5-flare` → `gpt-image-2-5-flare`), and refuses gif/svg up front with the reason instead of failing 404.
+   - **Custom / relay** takes any OpenAI-compatible proxy or relay URL.
+   The **API Key** field is a password box; leaving it empty keeps the key you already saved. A bad address re-opens the same dialog with the reason rather than storing anything, and switching sources re-checks the default model — if the new endpoint cannot serve it, you get a message and that endpoint's own default takes over, never a silent change. The row itself stays short: `Azure · oai-imggen-test`. **Test Connection** lists the model ids the resource reports, so you can check the deployment name before spending anything.
 3. (Optional) In any Composer, the **Image Tool** toolbar button holds the everyday generation defaults — **Default model**, **Default quality** and **Default size** — as hover submenus, so a change is one click and never a dialog. The size list is by aspect ratio (square 1:1, portrait 3:4, story 9:16, landscape 4:3, wide 16:9, or let the model decide). Those are only fallbacks — asking in chat still overrides them for a single request.
 4. That's it. Just ask Finch to generate an image.
 
@@ -99,7 +99,7 @@ Quality and size both drive cost and waiting time, so it's worth drafting low an
 
 ## Using a relay endpoint
 
-Click the **settings** (gear) menu on the image tool card in Toolcase → **API Base URL**, type the endpoint, and save. It applies to every future generation until you change it again (leave the field empty and save to go back to the official endpoint). For a one-off different endpoint on a single request, you can also just ask in chat, e.g. "这次用 https://my-relay.example.com/v1 生成" — that overrides only that call without touching the saved setting.
+Click the **settings** (gear) menu on the image tool card in Toolcase → **Endpoint settings** → source **Custom / relay**, type the endpoint, and save. It applies to every future generation until you change it again (pick **OpenAI (official)** to go back). For a one-off different endpoint on a single request, you can also just ask in chat, e.g. "这次用 https://my-relay.example.com/v1 生成" — that overrides only that call without touching the saved setting.
 
 ## Behind a proxy (Clash, V2Ray, corporate proxy)
 
@@ -171,11 +171,11 @@ When something does fail, the error message is specific rather than a bare `fetc
 ## 使用前配置
 
 1. 在 Finch 工具箱（Toolcase）中安装并启用本小工具。
-2. 在工具箱里的生图工具卡片上点它的**设置**（齿轮）菜单 → **OpenAI API Key**，粘贴你的 Key 并保存。同一个菜单里，接口来源是三选一，当前用的那一项会标出来：
-   - **OpenAI 官方**：固定用 `https://api.openai.com/v1`，什么都不用填。
-   - **Azure OpenAI**：只要填资源——填 `oai-imggen-test`（或它的主机名）会自动补全成 `https://oai-imggen-test.openai.azure.com/openai/v1`；填完整 URL 就原样使用。**不用选区域**，区域在建资源时就定死了。Azure 的模型字段要填**部署名**（不能带点），图片生成最高到 Image 2.5，没有 GIF 和 SVG：工具会收敛到该接口实际有的最高代、按部署名发送（`gpt-image-2.5-flare` → `gpt-image-2-5-flare`），gif/svg 请求直接报错说明原因而不是让你去撞 404。**测试连接**会列出接口报告的型号，可以先确认部署名再花钱。
-   - **自定义 / 中转站**：保留自由输入，任意 OpenAI 兼容地址都能填。
-   切换来源会顺带复查默认模型：新接口用不了它时会明确告诉你，并落到该接口自己的默认档——不会静默改。
+2. 在工具箱里的生图工具卡片上点它的**设置**（齿轮）菜单 → **接口设置**。接口相关的三件事都在这一个对话框里：**来源**、**地址**、**API Key**。
+   - **OpenAI 官方**：固定用 `https://api.openai.com/v1`，地址留空即可。
+   - **Azure OpenAI**：只要填资源——填 `oai-imggen-test`（或它的主机名）会自动补全成 `https://oai-imggen-test.openai.azure.com/openai/v1`；填完整 URL 就原样使用。**不用选区域**，区域在建资源时就定死了。Azure 的模型字段要填**部署名**（不能带点），图片生成最高到 Image 2.5，没有 GIF 和 SVG：工具会收敛到该接口实际有的最高代、按部署名发送（`gpt-image-2.5-flare` → `gpt-image-2-5-flare`），gif/svg 请求直接报错说明原因而不是让你去撞 404。
+   - **自定义 / 中转站**：任意 OpenAI 兼容地址都能填。
+   **API Key** 是密码框，留空表示不修改已保存的密钥。地址填错会带着原因重新弹同一个对话框，不会静默存下；切换来源会顺带复查默认模型，新接口用不了它时会明确告诉你，并落到该接口自己的默认档。菜单行本身保持简短，例如 `Azure · oai-imggen-test`。**测试连接**会列出接口报告的型号，可以先确认部署名再花钱。
 3. （可选）任意对话的输入框工具栏里的 **生图工具** 按钮，管的是日常生图默认参数：**默认模型**、**默认画质**、**默认尺寸**——都是悬停展开的二级菜单，选一下就生效，不再弹窗。尺寸按画幅列：正方形 1:1、竖向 3:4、故事版式 9:16、横向 4:3、宽屏 16:9，也可以交给模型决定。它们只是兜底值——在聊天里直接说仍然会覆盖本次请求。
 4. 之后直接让 Finch 帮你生成图片即可。
 
@@ -228,7 +228,7 @@ When something does fail, the error message is specific rather than a bare `fetc
 
 ## 使用中转站接口
 
-点击工具箱里生图工具卡片上的**设置**（齿轮）菜单 → **API Base URL**，填入地址后保存即可——修改后对之后每次生成都生效，直到你再次修改（清空后保存即恢复官方地址）。如果只想某一次请求临时换个地址，也可以直接在聊天里说，例如 "这次用 https://my-relay.example.com/v1 生成"，这只影响这一次调用，不会改动已保存的设置。
+点击工具箱里生图工具卡片上的**设置**（齿轮）菜单 → **接口设置**，来源选**自定义 / 中转站**，填入地址后保存即可——修改后对之后每次生成都生效，直到你再次修改（来源改回 OpenAI 官方即恢复官方地址）。如果只想某一次请求临时换个地址，也可以直接在聊天里说，例如 "这次用 https://my-relay.example.com/v1 生成"，这只影响这一次调用，不会改动已保存的设置。
 
 ## 走网络代理（Clash、V2Ray、公司代理）
 

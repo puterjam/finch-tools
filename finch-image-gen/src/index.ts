@@ -236,6 +236,21 @@ export function endpointSourceOf(baseUrl: string): EndpointSource {
 }
 
 /**
+ * A short identity for the endpoint, for the settings row: the Azure *resource*
+ * or the relay *host* — never the whole URL, which is what made the row read
+ * like a log line. The official endpoint needs no detail at all.
+ */
+export function endpointSummary(baseUrl: string): string {
+  if (endpointSourceOf(baseUrl) === 'openai') return '';
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return isAzureEndpoint(baseUrl) ? host.replace(/\.openai\.azure\.com$/, '') : host;
+  } catch {
+    return baseUrl;
+  }
+}
+
+/**
  * Turn whatever the user typed for Azure into the resource's endpoint.
  * Azure OpenAI has no region in the URL — the resource fixes its region when it
  * is created — so the only thing worth asking for is the resource itself:
@@ -2228,18 +2243,14 @@ export function activate(ctx: finch.MiniToolContext): void {
         const storedBaseUrl = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
         const effectiveBaseUrl = storedBaseUrl && storedBaseUrl.trim() ? normalizeBaseUrl(storedBaseUrl) : DEFAULT_BASE_URL;
         const source = endpointSourceOf(effectiveBaseUrl);
-        // Each preset is its own row, and the active one says so: a submenu would
-        // need the settings surface to render children, which it is not the place
-        // to assume.
-        const sourceRow = (id: EndpointSource, labelKey: string, icon: string, hintKey: string) => ({
-          id: `source:${id}`,
-          label: t(labelKey),
-          iconName: `ext:image-gen-icons/${icon}`,
-          description: source === id ? t('source.current', { url: effectiveBaseUrl }) : t(hintKey),
-        });
         const hasKeychainKey = !!(await ctx.secrets.get('OPENAI_API_KEY'));
         const hasStoredKey = !!(await ctx.storage.get<string>(API_KEY_STORAGE_KEY));
         const keyStatus = hasKeychainKey || hasStoredKey ? t('status.configured') : t('status.notSet');
+        // The row is a summary, not a readout: the resource (or relay host) is
+        // enough to recognise the endpoint, and the status word only appears when
+        // something still needs doing.
+        const summary = endpointSummary(effectiveBaseUrl);
+        const endpointDescription = summary ? `${t(`source.${source}`)} · ${summary}` : t(`source.${source}`);
         const storedProxy = (await ctx.storage.get<string>(PROXY_STORAGE_KEY))?.trim() ?? '';
         const effectiveProxy = resolveProxy(storedProxy);
         const proxyDescription = !effectiveProxy
@@ -2249,14 +2260,12 @@ export function activate(ctx: finch.MiniToolContext): void {
             : t('proxy.fromEnv', { proxy: maskProxy(effectiveProxy) });
         return [
           {
-            id: 'set-api-key',
-            label: t('menu.apiKey'),
-            iconName: 'ext:image-gen-icons/key-round',
-            description: keyStatus,
+            id: 'endpoint-settings',
+            label: t('menu.endpoint'),
+            iconName: 'ext:image-gen-icons/settings',
+            // Source first, then the one thing that needs attention.
+            description: [endpointDescription, hasKeychainKey || hasStoredKey ? '' : keyStatus].filter(Boolean).join(' · '),
           },
-          sourceRow('openai', 'source.openai', 'plug-zap', 'source.openai.hint'),
-          sourceRow('azure', 'source.azure', 'globe', 'source.azure.hint'),
-          sourceRow('custom', 'source.custom', 'link', 'source.custom.hint'),
           {
             id: 'set-proxy',
             label: t('menu.proxy'),
@@ -2272,113 +2281,97 @@ export function activate(ctx: finch.MiniToolContext): void {
         ];
       },
       async execute(_actionCtx, itemId) {
-        if (itemId === 'set-api-key') {
-          const result = await ctx.ui.showModalDialog({
-            title: t('menu.apiKey'),
-            description: t('dialog.apiKey.desc'),
-            fields: [
-              {
-                key: 'apiKey',
-                label: t('menu.apiKey'),
-                type: 'password',
-                secret: true,
-                placeholder: 'sk-...',
-              },
-            ],
-            actions: [
-              { id: 'cancel', label: t('dialog.cancel') },
-              { id: 'save', label: t('dialog.save'), variant: 'primary' },
-            ],
-          });
-          if (result.action !== 'save') return;
-          const value = String(result.values?.apiKey ?? '').trim();
-          if (!value) {
-            await ctx.storage.delete(API_KEY_STORAGE_KEY);
+        if (itemId === 'endpoint-settings') {
+          // One dialog collects the whole endpoint: source, address and key.
+          // The form is declarative — there is no "show the address box only for
+          // Azure" — so the address field is labelled for both cases and the
+          // chosen source decides how it is read. A bad address re-opens the same
+          // dialog with the reason instead of storing anything.
+          const storedUrlRaw = (await ctx.storage.get<string>(BASE_URL_STORAGE_KEY))?.trim() ?? '';
+          const storedUrl = storedUrlRaw ? normalizeBaseUrl(storedUrlRaw) : DEFAULT_BASE_URL;
+          const hasKey =
+            !!(await ctx.secrets.get('OPENAI_API_KEY')) || !!(await ctx.storage.get<string>(API_KEY_STORAGE_KEY));
+          let source = endpointSourceOf(storedUrl);
+          let address = source === 'openai' ? '' : storedUrl;
+          let pendingKey = '';
+          let error = '';
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            const result = await ctx.ui.showModalDialog({
+              title: t('menu.endpoint'),
+              description: error ? `${error}\n\n${t('dialog.endpoint.desc')}` : t('dialog.endpoint.desc'),
+              fields: [
+                {
+                  key: 'source',
+                  label: t('dialog.endpoint.source'),
+                  type: 'select',
+                  required: true,
+                  default: source,
+                  options: [
+                    { value: 'openai', label: t('source.openai') },
+                    { value: 'azure', label: t('source.azure') },
+                    { value: 'custom', label: t('source.custom') },
+                  ],
+                },
+                {
+                  key: 'endpoint',
+                  label: t('dialog.endpoint.address'),
+                  type: 'text',
+                  placeholder: 'oai-imggen-test',
+                  default: address,
+                  description: t('dialog.endpoint.address.desc'),
+                },
+                {
+                  key: 'apiKey',
+                  label: t('menu.apiKey'),
+                  type: 'password',
+                  secret: true,
+                  placeholder: hasKey || pendingKey ? t('dialog.endpoint.keyKeep') : 'sk-...',
+                  description: t('dialog.endpoint.key.desc'),
+                },
+              ],
+              actions: [
+                { id: 'cancel', label: t('dialog.cancel') },
+                { id: 'save', label: t('dialog.save'), variant: 'primary' },
+              ],
+            });
+            if (result.action !== 'save') return;
+            const chosen = String(result.values?.source ?? source);
+            if (chosen === 'openai' || chosen === 'azure' || chosen === 'custom') source = chosen;
+            address = String(result.values?.endpoint ?? address).trim();
+            // A key typed on an earlier attempt is not lost to the retry.
+            pendingKey = String(result.values?.apiKey ?? '').trim() || pendingKey;
+
+            let nextUrl = DEFAULT_BASE_URL;
+            if (source === 'azure') {
+              const parsed = azureEndpointFrom(address);
+              if (!parsed) {
+                error = t('dialog.azure.invalid', { value: address || t('dialog.endpoint.needAddress') });
+                continue;
+              }
+              nextUrl = parsed;
+            } else if (source === 'custom') {
+              if (!address) {
+                error = t('dialog.endpoint.needAddress');
+                continue;
+              }
+              if (!isValidHttpUrl(address)) {
+                error = t('dialog.invalidUrl.message', { value: address });
+                continue;
+              }
+              nextUrl = normalizeBaseUrl(address);
+            }
+
+            if (pendingKey) await ctx.storage.set(API_KEY_STORAGE_KEY, pendingKey);
+            await applyEndpoint(nextUrl);
             return;
           }
-          await ctx.storage.set(API_KEY_STORAGE_KEY, value);
-          return;
-        }
-
-        // Official: nothing to ask, nothing to store — the default URL is used
-        // whenever no override is saved, so it also keeps following the build.
-        if (itemId === 'source:openai') {
-          await applyEndpoint(DEFAULT_BASE_URL);
-          return;
-        }
-
-        if (itemId === 'source:azure') {
-          const stored = (await ctx.storage.get<string>(BASE_URL_STORAGE_KEY))?.trim() ?? '';
-          const result = await ctx.ui.showModalDialog({
-            title: t('source.azure'),
-            description: t('dialog.azure.desc'),
-            fields: [
-              {
-                key: 'endpoint',
-                label: t('source.azure'),
-                type: 'text',
-                placeholder: 'oai-imggen-test',
-                // Pre-fill only what the user would otherwise retype: the resource.
-                default: isAzureEndpoint(stored) ? stored : '',
-              },
-            ],
-            actions: [
-              { id: 'cancel', label: t('dialog.cancel') },
-              { id: 'save', label: t('dialog.save'), variant: 'primary' },
-            ],
-          });
-          if (result.action !== 'save') return;
-          const value = String(result.values?.endpoint ?? '').trim();
-          if (!value) return;
-          const endpoint = azureEndpointFrom(value);
-          if (!endpoint) {
+          if (error) {
             await ctx.ui.showModalDialog({
               title: t('dialog.invalidUrl.title'),
-              message: t('dialog.azure.invalid', { value }),
+              message: error,
               actions: [{ id: 'ok', label: t('dialog.ok'), variant: 'primary' }],
             });
-            return;
           }
-          await applyEndpoint(endpoint);
-          return;
-        }
-
-        if (itemId === 'source:custom') {
-          const stored = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
-          const result = await ctx.ui.showModalDialog({
-            title: t('source.custom'),
-            description: t('dialog.baseUrl.desc', { default: DEFAULT_BASE_URL }),
-            fields: [
-              {
-                key: 'baseUrl',
-                label: t('menu.baseUrl'),
-                type: 'text',
-                placeholder: DEFAULT_BASE_URL,
-                default: stored ?? '',
-              },
-            ],
-            actions: [
-              { id: 'cancel', label: t('dialog.cancel') },
-              { id: 'save', label: t('dialog.save'), variant: 'primary' },
-            ],
-          });
-          if (result.action !== 'save') return;
-          const value = String(result.values?.baseUrl ?? '').trim();
-          // An empty field is "back to the official endpoint", the same thing the
-          // OpenAI row does, rather than an endpoint nobody can send to.
-          if (!value) {
-            await applyEndpoint(DEFAULT_BASE_URL);
-            return;
-          }
-          if (!isValidHttpUrl(value)) {
-            await ctx.ui.showModalDialog({
-              title: t('dialog.invalidUrl.title'),
-              message: t('dialog.invalidUrl.message', { value }),
-              actions: [{ id: 'ok', label: t('dialog.ok'), variant: 'primary' }],
-            });
-            return;
-          }
-          await applyEndpoint(normalizeBaseUrl(value));
           return;
         }
 
