@@ -43,6 +43,7 @@ Editing needs a Composer to write into, so the editor opens from a session panel
 
 1. Install and enable this mini tool in Finch's Toolcase.
 2. On the image tool card in Toolcase, click its **settings** (gear) menu → **OpenAI API Key**, paste your key, and save. The same menu has **API Base URL** if you want an OpenAI-compatible relay instead of the official `https://api.openai.com/v1` — leave it empty to use the default.
+   - **Azure OpenAI works from the base URL alone.** Azure takes a *deployment name* (no dots) in the model field and only carries the generations Microsoft published there — image generation stops at Image 2.5, so there is no GIF or SVG. The tool detects an `*.azure.com` endpoint and handles both: the model is capped at the newest generation the endpoint serves and sent as the deployment name (`gpt-image-2.5-flare` → `gpt-image-2-5-flare`), and a GIF/SVG request is refused up front with the reason instead of failing 404. **Test Connection** lists the model ids the resource reports, so you can check the deployment name before spending anything.
 3. (Optional) In any Composer, the **Image Tool** toolbar button holds the everyday generation defaults — **Default model**, **Default quality** and **Default size** — as hover submenus, so a change is one click and never a dialog. The size list is by aspect ratio (square 1:1, portrait 3:4, story 9:16, landscape 4:3, wide 16:9, or let the model decide). Those are only fallbacks — asking in chat still overrides them for a single request.
 4. That's it. Just ask Finch to generate an image.
 
@@ -89,7 +90,7 @@ Quality and size both drive cost and waiting time, so it's worth drafting low an
 
 - **GIF** animates your prompt over 2–16 frames and saves a real `.gif`. Ask for it in words ("做成 6 帧的 gif，每帧 130 毫秒") or pass `frame_count` / `frame_duration_ms`. GIF has no masks, no streaming previews and no compression level; it can still be an *edit* of a reference image.
 - **SVG** gives you a vector file, which is what you want when the result has to scale, be printed, or be edited as shapes later. It is generated from the prompt only — a reference image cannot be turned into an SVG — and always exactly one file. If your account has SVG model selection, `svg_model` picks the author model and `svg_effort` its reasoning effort; otherwise leave both out.
-- Both are **Image 2.6** capabilities. If the saved default is 2.5 or earlier, the tool moves that request to the 2.6 sibling (Flare stays Flare, Sunburst stays Sunburst) and says so in the result instead of failing at the endpoint.
+- Both are **Image 2.6** capabilities. If the saved default is 2.5 or earlier, the tool moves that request to the 2.6 sibling (Flare stays Flare, Sunburst stays Sunburst) and says so in the result instead of failing at the endpoint. An Azure endpoint has no 2.6 at all, so a gif/svg request there is refused with an explanation and nothing is sent.
 - Both show up in the gallery like any other image: the card keeps its aspect ratio, and the editor opens them for annotation.
 - Reference images, masks and markup stay **png / jpeg / webp** — a generated gif or svg cannot be fed back in as an input.
 
@@ -168,6 +169,7 @@ When something does fail, the error message is specific rather than a bare `fetc
 
 1. 在 Finch 工具箱（Toolcase）中安装并启用本小工具。
 2. 在工具箱里的生图工具卡片上点它的**设置**（齿轮）菜单 → **OpenAI API Key**，粘贴你的 Key 并保存。同一个菜单里还有 **API Base URL**——想用兼容 OpenAI 接口格式的中转站代替官方地址 `https://api.openai.com/v1` 就填这里；留空即用官方默认地址。
+   - **Azure OpenAI 只填地址就能用。** Azure 的模型字段要填**部署名**（不能带点），而且该资源只有微软发布到那里的那几代模型——图片生成最高到 Image 2.5，没有 GIF 和 SVG。工具会认出 `*.azure.com` 接口并自动处理这两条：模型收敛到该接口实际有的最高代、并按部署名发送（`gpt-image-2.5-flare` → `gpt-image-2-5-flare`）；gif/svg 请求会直接报错说明原因，而不是让你去撞 404。**测试连接**会列出接口报告的型号，可以先确认部署名再花钱。
 3. （可选）任意对话的输入框工具栏里的 **生图工具** 按钮，管的是日常生图默认参数：**默认模型**、**默认画质**、**默认尺寸**——都是悬停展开的二级菜单，选一下就生效，不再弹窗。尺寸按画幅列：正方形 1:1、竖向 3:4、故事版式 9:16、横向 4:3、宽屏 16:9，也可以交给模型决定。它们只是兜底值——在聊天里直接说仍然会覆盖本次请求。
 4. 之后直接让 Finch 帮你生成图片即可。
 
@@ -205,7 +207,7 @@ When something does fail, the error message is specific rather than a bare `fetc
 
 - **GIF** 会把提示词变成 2–16 帧动画，落地是真正的 `.gif` 文件。可以直接说「做成 6 帧的 gif，每帧 130 毫秒」，也可以传 `frame_count` / `frame_duration_ms`。GIF 不支持遮罩、预览流和压缩级别；但它可以作为**改图**的产物（参考图 → gif）。
 - **SVG** 出的是矢量文件，适合要放大、要印刷、或者之后还要按图形继续编辑的场景。它只能从提示词生成——参考图不能改写成 SVG——而且永远只出一张。账号开通了 SVG 模型选择时，用 `svg_model` 指定作者模型、`svg_effort` 指定它的推理强度；没开通就都别传。
-- 两者都是 **Image 2.6** 的能力。如果存的默认模型还是 2.5 或更早，工具会把这一次请求切到对应的 2.6 变体（Flare 对 Flare、Sunburst 对 Sunburst），并在结果里说明，而不是让接口报错。
+- 两者都是 **Image 2.6** 的能力。如果存的默认模型还是 2.5 或更早，工具会把这一次请求切到对应的 2.6 变体（Flare 对 Flare、Sunburst 对 Sunburst），并在结果里说明，而不是让接口报错。Azure 接口根本没有 2.6，所以在那里请求 gif/svg 会直接报错说明原因，不会发出请求。
 - 两者在图片库里和普通图片一样：卡片保持自己的宽高比，编辑器也能直接打开标注。
 - 参考图、遮罩和标注图仍然只能是 **png / jpeg / webp**——生成出来的 gif、svg 不能再当作输入图。
 

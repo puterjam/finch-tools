@@ -19,7 +19,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSy
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { activate, checkSize, formatApiError, readImageSize, registerIcons, resolveModel, setTransport, resolveProxy, needsImage26, image26Sibling } from '../dist/index.js';
+import { activate, checkSize, formatApiError, readImageSize, registerIcons, resolveModel, setTransport, resolveProxy, needsImage26, image26Sibling, isAzureEndpoint, defaultModelFor, clampedModel, endpointModel } from '../dist/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -1236,6 +1236,80 @@ panelSent = sent;
     formatApiError({ message: 'no', code: 'DeploymentNotFound' }, '404 Not Found').includes('deployment name'),
     formatApiError({ message: 'no', code: 'DeploymentNotFound' }, '404 Not Found'),
   );
+}
+
+// 25 — an Azure endpoint needs its own model naming and its own model list.
+// Azure takes a deployment name (no dots) in `model` and only carries the
+// generations Microsoft published there, so a request that names 2.6 comes back
+// 404 DeploymentNotFound even though everything else was correct.
+{
+  const azure = 'https://oai-imggen-test.openai.azure.com/openai/v1';
+  check('azure/openai.azure.com is recognised', isAzureEndpoint(azure) === true);
+  check('an Azure endpoint is matched case-insensitively', isAzureEndpoint('https://X.openai.AZURE.com/v1') === true);
+  check('a lookalike host is not Azure', isAzureEndpoint('https://azure.com.evil.example/v1') === false && isAzureEndpoint('https://relay.example.com/v1') === false);
+  check('the Azure default is the 2.5 generation', defaultModelFor(azure) === 'gpt-image-2.5-flare', defaultModelFor(azure));
+  check('the official default is untouched', defaultModelFor('https://api.openai.com/v1') === 'gpt-image-2.6-flare');
+  check('2.6 is clamped to 2.5 keeping the variant', clampedModel('gpt-image-2.6-sunburst', azure) === 'gpt-image-2.5-sunburst', clampedModel('gpt-image-2.6-sunburst', azure));
+  check('2.5 is already the ceiling', clampedModel('gpt-image-2.5-flare', azure) === 'gpt-image-2.5-flare');
+  check('a relay id is never second-guessed', clampedModel('my-relay-image-x', azure) === 'my-relay-image-x');
+  check('the deployment name drops the dots', endpointModel('gpt-image-2.5-flare', azure).model === 'gpt-image-2-5-flare', endpointModel('gpt-image-2.5-flare', azure).model);
+  check('a downgrade is reported as such', endpointModel('gpt-image-2.6-flare', azure).downgradedFrom === 'gpt-image-2.6-flare');
+  check('a dot-free id needs no rewrite', endpointModel('gpt-image-2', azure).model === 'gpt-image-2');
+  check('other endpoints keep the dotted id', endpointModel('gpt-image-2.5-flare', 'https://api.openai.com/v1').model === 'gpt-image-2.5-flare');
+  // A user who took the 404 hint literally types the deployment spelling; that
+  // must be read as the same generation instead of escaping the clamp.
+  check('a dashed deployment id is read as its generation', clampedModel('gpt-image-2-6-flare', azure) === 'gpt-image-2.5-flare', clampedModel('gpt-image-2-6-flare', azure));
+  check('a dashed deployment id is sent as-is once it fits', endpointModel('gpt-image-2-5-sunburst', azure).model === 'gpt-image-2-5-sunburst');
+
+  // End to end: the default on this endpoint is already what Azure has.
+  const plain = await run({ ...base, base_url: azure });
+  check('the Azure default is sent as a deployment name', plain.call.json.model === 'gpt-image-2-5-flare', plain.call.json.model);
+  check('no data is invented for the deployment name', plain.text.includes('model: gpt-image-2-5-flare'), plain.text.slice(0, 140));
+  check('an unchanged generation raises no warning', !plain.text.split('\n').some((line) => line.startsWith('!')), plain.text);
+
+  // A stored 2.6 (or an explicit one) is moved down, and says so.
+  const clamped = await run({ ...base, base_url: azure, model: 'gpt-image-2.6-sunburst' });
+  check('an explicit 2.6 is capped on Azure', clamped.call.json.model === 'gpt-image-2-5-sunburst', clamped.call.json.model);
+  check('the capping is explained, not silent', clamped.text.includes('gpt-image-2-5-sunburst') && clamped.text.split('\n').some((line) => line.startsWith('!')), clamped.text);
+
+  // GIF/SVG cannot be produced there at all: refuse locally, send nothing.
+  const gifOnAzure = await run({ ...base, base_url: azure, output_format: 'gif' });
+  check('gif is refused on Azure instead of upgraded', gifOnAzure.result.isError === true && calls.length === 0, gifOnAzure.text);
+  check('the refusal names the real ceiling and a way out', gifOnAzure.text.includes('2.5') && gifOnAzure.text.includes('png'), gifOnAzure.text);
+  const svgOnAzure = await run({ ...base, base_url: azure, model: 'gpt-image-2.5-flare', output_format: 'svg' });
+  check('svg is refused on Azure as well', svgOnAzure.result.isError === true && calls.length === 0, svgOnAzure.text);
+  const dashedGif = await run({ ...base, base_url: azure, model: 'gpt-image-2-5-flare', output_format: 'gif' });
+  check('a dashed 2.5 deployment is refused for gif too', dashedGif.result.isError === true && calls.length === 0, dashedGif.text);
+  const customOnAzure = await run({ ...base, base_url: azure, model: 'my-deployment', output_format: 'gif' });
+  check('an unrecognised deployment is trusted with gif', customOnAzure.call.json.model === 'my-deployment', customOnAzure.call.json.model);
+
+  // A stored Azure endpoint prepares the toolbar the same way.
+  await store.set('baseUrl', azure);
+  const azureMenu = await menus.composer['image-gen-settings'].getMenu({});
+  const azureModelRow = azureMenu.find((item) => item.id === 'set-model');
+  const azureIds = azureModelRow.children.map((child) => child.id);
+  check('an Azure toolbar offers no 2.6 rows', !azureIds.some((id) => /2\.6/.test(id)), azureIds.join(','));
+  check('the Azure current model is the 2.5 generation', azureModelRow.description === locale['model.flare'] && azureIds.includes('model:gpt-image-2.5-flare'), azureModelRow.description);
+  check('the 2.5 row is marked current', azureModelRow.children.find((child) => child.id === 'model:gpt-image-2.5-flare')?.current === true);
+  check('the Azure menu still offers the custom row', azureIds.includes('model:__custom__'));
+
+  // The connection test is the cheap place to see what the resource really has.
+  const azureDialogs = [];
+  const originalDialog = ctx.ui.showModalDialog;
+  ctx.ui.showModalDialog = async (spec) => { azureDialogs.push(spec); return { action: 'ok' }; };
+  ctx.secrets.get = async () => 'probe-key';
+  calls = [];
+  nextResponse = jsonReply({ data: [{ id: 'gpt-image-2-5-flare' }, { id: 'text-embedding-3-large' }] });
+  await menus.settings.execute({}, 'test-connection');
+  const azureMessage = String(azureDialogs.at(-1)?.message ?? '');
+  check('the Azure probe still costs no image', calls[0]?.url.endsWith('/models'), calls[0]?.url);
+  check('the Azure probe names the ids it can see', azureMessage.includes('gpt-image-2-5-flare'), azureMessage);
+  ctx.secrets.get = async () => 'test-key';
+  ctx.ui.showModalDialog = originalDialog;
+  await store.delete('baseUrl');
+
+  const officialMenu = await menus.composer['image-gen-settings'].getMenu({});
+  check('the official endpoint gets all six rows back', officialMenu.find((item) => item.id === 'set-model').children.length === 7, String(officialMenu.find((item) => item.id === 'set-model').children.length));
 }
 
 rmSync(storagePath, { recursive: true, force: true });

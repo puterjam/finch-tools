@@ -121,6 +121,106 @@ export function image26Sibling(model: string): string {
   return /sunburst/i.test(model) ? 'gpt-image-2.6-sunburst' : 'gpt-image-2.6-flare';
 }
 
+// ── endpoint (Azure) ─────────────────────────────────────────────────────────
+
+/**
+ * Azure OpenAI serves the same models under rules of its own, and both of them
+ * turn a correct-looking request into `404 DeploymentNotFound`:
+ *
+ *  - the `model` field is a *deployment name*, which the account owner chose and
+ *    Azure only allows letters/digits/hyphens in — so `gpt-image-2.5-flare` is
+ *    deployed as `gpt-image-2-5-flare`;
+ *  - the resource only carries the generations Microsoft published there, and
+ *    image generation tops out at 2.5 (there is no 2.6, so no GIF or SVG
+ *    output either).
+ *
+ * A user pastes an Azure base URL and expects it to work, so the model id is
+ * normalised from the endpoint instead of leaving them to find both rules in a
+ * 404. Everything below is derived from the URL alone — no network call.
+ */
+const AZURE_IMAGE_GENERATION = '2.5';
+
+/** `gpt-image-2.5-sunburst-2026-01-01` → its generation, or null if unrecognised. */
+const IMAGE_MODEL_FAMILY = /^gpt-image-(\d+(?:\.\d+)?)(?:-(flare|sunburst))?(-\d{4}-\d{2}-\d{2})?$/;
+/**
+ * The same family written the way Azure deployment names are spelled
+ * (`gpt-image-2-5-flare`). The trailing variant is what makes the dashed form
+ * unambiguous, so only those three parts are read as a generation.
+ */
+const IMAGE_DEPLOYMENT_FAMILY = /^gpt-image-(\d+)-(\d{1,2})-(flare|sunburst)$/;
+
+function imageGenerationOf(model: string): number | null {
+  const value = model.trim().toLowerCase();
+  const match = IMAGE_MODEL_FAMILY.exec(value);
+  if (match) {
+    const generation = Number(match[1]);
+    return Number.isFinite(generation) ? generation : null;
+  }
+  const deployment = IMAGE_DEPLOYMENT_FAMILY.exec(value);
+  if (!deployment) return null;
+  const generation = Number(`${deployment[1]}.${deployment[2]}`);
+  return Number.isFinite(generation) ? generation : null;
+}
+
+/** True for `*.openai.azure.com`, `*.cognitiveservices.azure.com` and friends. */
+export function isAzureEndpoint(baseUrl: string): boolean {
+  try {
+    return /(^|\.)azure\.com$/i.test(new URL(baseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The everyday default model for an endpoint: Azure has no 2.6 to default to. */
+export function defaultModelFor(baseUrl: string): string {
+  return isAzureEndpoint(baseUrl) ? `gpt-image-${AZURE_IMAGE_GENERATION}-flare` : DEFAULT_MODEL;
+}
+
+/**
+ * The newest generation this endpoint can serve, keeping OpenAI's dotted
+ * spelling because that is what the toolbar lists and what the user recognises.
+ * IDs we do not recognise are never second-guessed: a relay's own model name may
+ * implement anything.
+ */
+export function clampedModel(model: string, baseUrl: string): string {
+  const trimmed = model.trim();
+  if (!isAzureEndpoint(baseUrl)) return trimmed;
+  const generation = imageGenerationOf(trimmed);
+  if (generation === null || generation <= Number(AZURE_IMAGE_GENERATION)) return trimmed;
+  const variant = /sunburst/i.test(trimmed) ? 'sunburst' : 'flare';
+  return `gpt-image-${AZURE_IMAGE_GENERATION}-${variant}`;
+}
+
+export type EndpointModel = {
+  /** The id to put on the wire. */
+  model: string;
+  /** Set when the endpoint forced a different generation than the one asked for. */
+  downgradedFrom?: string;
+};
+
+/** Turn a model id into what this endpoint actually accepts. */
+export function endpointModel(model: string, baseUrl: string): EndpointModel {
+  const clamped = clampedModel(model, baseUrl);
+  if (!isAzureEndpoint(baseUrl)) return { model: clamped };
+  const downgraded = clamped !== model.trim();
+  return {
+    // Deployment names cannot contain dots, so Azure spells the same model
+    // "gpt-image-2-5-flare". A name without dots passes through untouched.
+    model: clamped.replace(/\./g, '-'),
+    ...(downgraded ? { downgradedFrom: model.trim() } : {}),
+  };
+}
+
+/** Model rows the toolbar can offer for this endpoint (Azure has no 2.6). */
+export function modelChoicesFor(baseUrl: string): typeof MODEL_CHOICES {
+  if (!isAzureEndpoint(baseUrl)) return MODEL_CHOICES;
+  const ceiling = Number(AZURE_IMAGE_GENERATION);
+  return MODEL_CHOICES.filter((choice) => {
+    const generation = imageGenerationOf(choice.id);
+    return generation === null || generation <= ceiling;
+  });
+}
+
 // ── size ─────────────────────────────────────────────────────────────────────
 
 /** Sizes the docs call out as popular; any other valid WxH is accepted too. */
@@ -485,6 +585,25 @@ async function readErrorMessage(response: HttpResponse, startedAt?: number, prox
   }
 }
 
+/**
+ * The ids an endpoint reports from `GET /models`. Azure needs them for a
+ * different reason than a relay does: there the `model` field is a deployment
+ * name, and this list is the only cheap way to see what the resource has. An
+ * unreadable or unexpected body simply yields no ids — it is extra information,
+ * never a failure.
+ */
+async function readModelIds(response: HttpResponse): Promise<string[]> {
+  try {
+    const body = (await response.json()) as { data?: unknown };
+    if (!Array.isArray(body?.data)) return [];
+    return body.data
+      .map((item) => (item && typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id : ''))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 // ── API calls ────────────────────────────────────────────────────────────────
 
 interface OpenAiImageItem {
@@ -767,7 +886,15 @@ async function probeConnection(ctx: finch.MiniToolContext, t: (key: string, valu
   }
   const ms = Date.now() - startedAt;
   if (response.ok) {
-    return { summary: t('probe.ok', { ms }), detail: t('probe.ok.detail', { baseUrl, ms }) };
+    let detail = t('probe.ok.detail', { baseUrl, ms });
+    // Azure rejects a generation unless `model` names a deployment, and this
+    // list is the cheapest way to show which ids the resource actually has —
+    // the user can then compare it with the model row instead of guessing.
+    if (isAzureEndpoint(baseUrl)) {
+      const ids = await readModelIds(response);
+      if (ids.length) detail += `\n\n${t('probe.ok.azure', { models: ids.slice(0, 8).join(', ') })}`;
+    }
+    return { summary: t('probe.ok', { ms }), detail };
   }
   if (response.status === 401 || response.status === 403) {
     // The transport is fine; the credentials are the problem.
@@ -1523,7 +1650,7 @@ export function activate(ctx: finch.MiniToolContext): void {
           model: {
             type: 'string',
             description:
-              'Image model id. Omit it to use the default the user configured on the Image Tool toolbar, and only pass a model when the user names one or explicitly asks for a different one — naming one yourself silently outranks whatever they set. Known ids: "gpt-image-2.6-flare" / "gpt-image-2.6-sunburst" (current generation: fast everyday / precise editing), "gpt-image-2.5-flare" / "gpt-image-2.5-sunburst" (previous generation), "gpt-image-2", "gpt-image-1.5". The shorthands "flare" / "sunburst" mean the current generation; any other id is forwarded unchanged, so a relay can expose its own.',
+              'Image model id. Omit it to use the default the user configured on the Image Tool toolbar, and only pass a model when the user names one or explicitly asks for a different one — naming one yourself silently outranks whatever they set. Known ids: "gpt-image-2.6-flare" / "gpt-image-2.6-sunburst" (current generation: fast everyday / precise editing), "gpt-image-2.5-flare" / "gpt-image-2.5-sunburst" (previous generation), "gpt-image-2", "gpt-image-1.5". The shorthands "flare" / "sunburst" mean the current generation; any other id is forwarded unchanged, so a relay can expose its own. On an Azure endpoint the tool caps it at the newest generation Azure actually serves and rewrites the id as the deployment name Azure wants (dots become dashes), so you never have to spell that out yourself.',
           },
           output_name: {
             type: 'string',
@@ -1563,8 +1690,24 @@ export function activate(ctx: finch.MiniToolContext): void {
           };
         }
 
+        // The endpoint decides which model id is usable, so it is resolved first:
+        // Azure needs the generation capped and the id spelled as a deployment.
+        let baseUrl = DEFAULT_BASE_URL;
+        if (typeof input.base_url === 'string' && input.base_url.trim()) {
+          if (!isValidHttpUrl(input.base_url)) {
+            return { content: [{ type: 'text', text: `base_url is not a valid http(s) URL: ${input.base_url}` }], isError: true };
+          }
+          baseUrl = normalizeBaseUrl(input.base_url);
+        } else {
+          const configured = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
+          if (configured && configured.trim()) baseUrl = normalizeBaseUrl(configured);
+        }
+        const azure = isAzureEndpoint(baseUrl);
+        /** Things the caller asked for that the API cannot do, reported in the result. */
+        const warnings: string[] = [];
+
         const storedModel = await ctx.storage.get<string>(MODEL_STORAGE_KEY);
-        let model = resolveModel(input.model, storedModel && storedModel.trim() ? storedModel.trim() : DEFAULT_MODEL);
+        let model = resolveModel(input.model, storedModel && storedModel.trim() ? storedModel.trim() : defaultModelFor(baseUrl));
         const storedQuality = await ctx.storage.get<string>(QUALITY_STORAGE_KEY);
         const quality = pickEnum(
           input.quality,
@@ -1634,8 +1777,6 @@ export function activate(ctx: finch.MiniToolContext): void {
         const partialImages = clampInt(input.partial_images, 0, 3, 0);
         const background = pickEnum(input.background, BACKGROUND_ENUM, 'auto' as BackgroundOption);
         const requestedFormat = pickEnum(input.output_format, FORMAT_ENUM, 'png' as FormatOption);
-        /** Things the caller asked for that the API cannot do, reported in the result. */
-        const warnings: string[] = [];
 
         // The documented limits of the two new formats, checked locally: each
         // one would otherwise come back as an opaque 400.
@@ -1660,12 +1801,38 @@ export function activate(ctx: finch.MiniToolContext): void {
           if (input.output_compression !== undefined) warnings.push(t('warn.compressionDropped', { format }));
           // These two formats only exist on Image 2.6; sending them to an older
           // family fails at the endpoint, so move to the sibling model instead.
-          if (needsImage26(model, format)) {
+          // Azure has no 2.6 at all, so there is nothing to move up to — and
+          // promising an upgrade the endpoint cannot serve is worse than saying
+          // no here, where the message can still explain what to do. A model id
+          // already spelled as an Azure deployment ("gpt-image-2-5-flare") is
+          // caught by the same generation check, not only by the dotted regex.
+          const knownGeneration = imageGenerationOf(model);
+          const azureHasNoSuchGeneration = azure && knownGeneration !== null && knownGeneration <= Number(AZURE_IMAGE_GENERATION);
+          if (needsImage26(model, format) || azureHasNoSuchGeneration) {
+            if (azure) {
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: t('error.azureFormat', { format, model, generation: AZURE_IMAGE_GENERATION }),
+                  },
+                ],
+                isError: true,
+              };
+            }
             const upgraded = image26Sibling(model);
             warnings.push(t('warn.formatNeeds26', { format, from: model, to: upgraded }));
             model = upgraded;
           }
         }
+        // Last step before the request: clamp the generation to what this
+        // endpoint has, and spell the id the way it wants it (Azure deployment
+        // names carry no dots). Unknown ids are left exactly as given.
+        const wireModel = endpointModel(model, baseUrl);
+        if (wireModel.downgradedFrom) {
+          warnings.push(t('warn.azureGeneration', { from: wireModel.downgradedFrom, to: wireModel.model }));
+        }
+        model = wireModel.model;
         // Only forward values the API documents: an unknown complexity is dropped
         // rather than sent as a guess.
         const rawComplexity = typeof input.complexity === 'string' ? input.complexity.trim().toLowerCase() : '';
@@ -1689,17 +1856,6 @@ export function activate(ctx: finch.MiniToolContext): void {
         const safetyIdentifier =
           typeof input.safety_identifier === 'string' ? input.safety_identifier.trim().slice(0, 128) : '';
         const namePrefix = sanitizeName(input.output_name || 'image-gen') || 'image-gen';
-
-        let baseUrl = DEFAULT_BASE_URL;
-        if (typeof input.base_url === 'string' && input.base_url.trim()) {
-          if (!isValidHttpUrl(input.base_url)) {
-            return { content: [{ type: 'text', text: `base_url is not a valid http(s) URL: ${input.base_url}` }], isError: true };
-          }
-          baseUrl = normalizeBaseUrl(input.base_url);
-        } else {
-          const configured = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
-          if (configured && configured.trim()) baseUrl = normalizeBaseUrl(configured);
-        }
 
         // Proxy: the saved value wins, otherwise the environment the host was
         // started with. A user behind Clash/V2Ray cannot reach OpenAI directly.
@@ -1850,13 +2006,22 @@ export function activate(ctx: finch.MiniToolContext): void {
   // Everyday generation defaults, plus the endpoint's own settings menu.
   composerMenu = ctx.composerActions.register('image-gen-settings', {
       async getMenu(actionCtx: finch.ComposerActionContext) {
+        // The endpoint decides which generation can actually be generated, so
+        // the menu shows what would really be sent: an Azure user must not see
+        // Image 2.6 marked as the current generation.
+        const storedBaseUrl = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
+        const effectiveBaseUrl = storedBaseUrl && storedBaseUrl.trim() ? normalizeBaseUrl(storedBaseUrl) : DEFAULT_BASE_URL;
+        const choices = modelChoicesFor(effectiveBaseUrl);
         const storedModel = await ctx.storage.get<string>(MODEL_STORAGE_KEY);
-        const effectiveModel = storedModel && storedModel.trim() ? storedModel.trim() : DEFAULT_MODEL;
+        const effectiveModel = clampedModel(
+          storedModel && storedModel.trim() ? storedModel.trim() : defaultModelFor(effectiveBaseUrl),
+          effectiveBaseUrl,
+        );
         const storedQuality = await ctx.storage.get<string>(QUALITY_STORAGE_KEY);
         const effectiveQuality = storedQuality && storedQuality.trim() ? storedQuality.trim() : DEFAULT_QUALITY;
         const storedSize = await ctx.storage.get<string>(SIZE_STORAGE_KEY);
         const effectiveSize = storedSize && checkSize(storedSize).ok ? storedSize.trim() : DEFAULT_SIZE;
-        const knownModel = MODEL_CHOICES.find((choice) => choice.id === effectiveModel);
+        const knownModel = choices.find((choice) => choice.id === effectiveModel);
         return [
           {
             id: 'set-model',
@@ -1865,7 +2030,7 @@ export function activate(ctx: finch.MiniToolContext): void {
             // A relay's own model id has no short name, so it stays as-is.
             description: knownModel ? t(knownModel.labelKey) : effectiveModel,
             children: [
-              ...MODEL_CHOICES.map((choice) => ({
+              ...choices.map((choice) => ({
                 id: `model:${choice.id}`,
                 label: t(choice.labelKey),
                 description: choice.family,
