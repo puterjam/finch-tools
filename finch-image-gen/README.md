@@ -42,8 +42,11 @@ Editing needs a Composer to write into, so the editor opens from a session panel
 ## Setup
 
 1. Install and enable this mini tool in Finch's Toolcase.
-2. On the image tool card in Toolcase, click its **settings** (gear) menu → **OpenAI API Key**, paste your key, and save. The same menu has **API Base URL** if you want an OpenAI-compatible relay instead of the official `https://api.openai.com/v1` — leave it empty to use the default.
-   - **Azure OpenAI works from the base URL alone.** Azure takes a *deployment name* (no dots) in the model field and only carries the generations Microsoft published there — image generation stops at Image 2.5, so there is no GIF or SVG. The tool detects an `*.azure.com` endpoint and handles both: the model is capped at the newest generation the endpoint serves and sent as the deployment name (`gpt-image-2.5-flare` → `gpt-image-2-5-flare`), and a GIF/SVG request is refused up front with the reason instead of failing 404. **Test Connection** lists the model ids the resource reports, so you can check the deployment name before spending anything.
+2. On the image tool card in Toolcase, click its **settings** (gear) menu → **OpenAI API Key**, paste your key, and save. The same menu holds the endpoint as three sources — **OpenAI (official)**, **Azure OpenAI** and **Custom / relay** — and the active one says so:
+   - **OpenAI (official)** uses `https://api.openai.com/v1`. Nothing to type.
+   - **Azure OpenAI** asks only for the resource: type `oai-imggen-test` (or its host) and the address is completed to `https://oai-imggen-test.openai.azure.com/openai/v1`; a full URL is used as given. There is no region to pick — the resource fixes its region when it is created. Azure takes a *deployment name* (no dots) in the model field and carries image generation only up to Image 2.5, so there is no GIF or SVG: the tool caps the model at what the endpoint serves, sends the deployment spelling (`gpt-image-2.5-flare` → `gpt-image-2-5-flare`), and refuses gif/svg up front with the reason instead of failing 404. **Test Connection** lists the model ids the resource reports, so you can check the deployment name before spending anything.
+   - **Custom / relay** keeps the free-text field for any OpenAI-compatible proxy or relay.
+   Switching sources re-checks the default model: if the new endpoint cannot serve it, you get a message and that endpoint's own default takes over — never a silent change.
 3. (Optional) In any Composer, the **Image Tool** toolbar button holds the everyday generation defaults — **Default model**, **Default quality** and **Default size** — as hover submenus, so a change is one click and never a dialog. The size list is by aspect ratio (square 1:1, portrait 3:4, story 9:16, landscape 4:3, wide 16:9, or let the model decide). Those are only fallbacks — asking in chat still overrides them for a single request.
 4. That's it. Just ask Finch to generate an image.
 
@@ -168,8 +171,11 @@ When something does fail, the error message is specific rather than a bare `fetc
 ## 使用前配置
 
 1. 在 Finch 工具箱（Toolcase）中安装并启用本小工具。
-2. 在工具箱里的生图工具卡片上点它的**设置**（齿轮）菜单 → **OpenAI API Key**，粘贴你的 Key 并保存。同一个菜单里还有 **API Base URL**——想用兼容 OpenAI 接口格式的中转站代替官方地址 `https://api.openai.com/v1` 就填这里；留空即用官方默认地址。
-   - **Azure OpenAI 只填地址就能用。** Azure 的模型字段要填**部署名**（不能带点），而且该资源只有微软发布到那里的那几代模型——图片生成最高到 Image 2.5，没有 GIF 和 SVG。工具会认出 `*.azure.com` 接口并自动处理这两条：模型收敛到该接口实际有的最高代、并按部署名发送（`gpt-image-2.5-flare` → `gpt-image-2-5-flare`）；gif/svg 请求会直接报错说明原因，而不是让你去撞 404。**测试连接**会列出接口报告的型号，可以先确认部署名再花钱。
+2. 在工具箱里的生图工具卡片上点它的**设置**（齿轮）菜单 → **OpenAI API Key**，粘贴你的 Key 并保存。同一个菜单里，接口来源是三选一，当前用的那一项会标出来：
+   - **OpenAI 官方**：固定用 `https://api.openai.com/v1`，什么都不用填。
+   - **Azure OpenAI**：只要填资源——填 `oai-imggen-test`（或它的主机名）会自动补全成 `https://oai-imggen-test.openai.azure.com/openai/v1`；填完整 URL 就原样使用。**不用选区域**，区域在建资源时就定死了。Azure 的模型字段要填**部署名**（不能带点），图片生成最高到 Image 2.5，没有 GIF 和 SVG：工具会收敛到该接口实际有的最高代、按部署名发送（`gpt-image-2.5-flare` → `gpt-image-2-5-flare`），gif/svg 请求直接报错说明原因而不是让你去撞 404。**测试连接**会列出接口报告的型号，可以先确认部署名再花钱。
+   - **自定义 / 中转站**：保留自由输入，任意 OpenAI 兼容地址都能填。
+   切换来源会顺带复查默认模型：新接口用不了它时会明确告诉你，并落到该接口自己的默认档——不会静默改。
 3. （可选）任意对话的输入框工具栏里的 **生图工具** 按钮，管的是日常生图默认参数：**默认模型**、**默认画质**、**默认尺寸**——都是悬停展开的二级菜单，选一下就生效，不再弹窗。尺寸按画幅列：正方形 1:1、竖向 3:4、故事版式 9:16、横向 4:3、宽屏 16:9，也可以交给模型决定。它们只是兜底值——在聊天里直接说仍然会覆盖本次请求。
 4. 之后直接让 Finch 帮你生成图片即可。
 

@@ -19,7 +19,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSy
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { activate, checkSize, formatApiError, readImageSize, registerIcons, resolveModel, setTransport, resolveProxy, needsImage26, image26Sibling, isAzureEndpoint, defaultModelFor, clampedModel, endpointModel } from '../dist/index.js';
+import { activate, checkSize, formatApiError, readImageSize, registerIcons, resolveModel, setTransport, resolveProxy, needsImage26, image26Sibling, isAzureEndpoint, defaultModelFor, clampedModel, endpointModel, endpointSourceOf, azureEndpointFrom } from '../dist/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -585,7 +585,16 @@ panelSent = sent;
 
   // The marked preview: the page draws it, so it hands us the bytes and a quote
   // can point at one file instead of a second image riding as an attachment.
-  const annotatedFiles = () => { try { return readdirSync(join(storagePath, 'annotated')); } catch { return []; } };
+  // Only finished snapshots count: a `.tmp` file is the atomic write still in
+  // flight, and reading the directory mid-rename would make this assertion race
+  // with the writer instead of measuring what the user ends up with.
+  const annotatedFiles = () => {
+    try {
+      return readdirSync(join(storagePath, 'annotated')).filter((name) => !name.endsWith('.tmp')).sort();
+    } catch {
+      return [];
+    }
+  };
   const marked = Buffer.alloc(200, 7).toString('base64');
   const beforeMarked = sent.length;
   await handlers[0]({ type: 'saveAnnotated', id: record.id, content: marked });
@@ -666,11 +675,11 @@ panelSent = sent;
   const settingsItems = await menus.settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' });
   const settingsIds = settingsItems.map((item) => item.id);
   check('Composer menu holds the generation defaults', composerIds.join(',') === 'set-model,set-quality,set-size', composerIds.join(','));
-  check('Composer menu no longer offers the endpoint', !composerIds.includes('set-api-key') && !composerIds.includes('set-base-url'));
-  check('Toolcase settings menu holds the endpoint', settingsIds.join(',') === 'set-api-key,set-base-url,set-proxy,test-connection', settingsIds.join(','));
+  check('Composer menu no longer offers the endpoint', !composerIds.includes('set-api-key') && !composerIds.some((id) => id.startsWith('source:')));
+  check('Toolcase settings menu holds the endpoint', settingsIds.join(',') === 'set-api-key,source:openai,source:azure,source:custom,set-proxy,test-connection', settingsIds.join(','));
   check('key status is reported in the settings menu', settingsItems[0].description === locale['status.notSet'], settingsItems[0].description);
-  check('the proxy row says when nothing is configured', settingsItems[2].description === locale['proxy.direct'], settingsItems[2].description);
-  check('the test row explains itself before the first run', settingsItems[3].description === locale['menu.test.desc'], settingsItems[3].description);
+  check('the proxy row says when nothing is configured', settingsItems[4].description === locale['proxy.direct'], settingsItems[4].description);
+  check('the test row explains itself before the first run', settingsItems[5].description === locale['menu.test.desc'], settingsItems[5].description);
 
   // Submenus instead of a dialog: one hover, one click, no confirm step.
   const modelRow = composerMenu.find((item) => item.id === 'set-model');
@@ -1238,7 +1247,97 @@ panelSent = sent;
   );
 }
 
-// 25 — an Azure endpoint needs its own model naming and its own model list.
+// 25 — the endpoint is a three-way source preset, not a free-text field.
+// Azure's address has no region to pick (the resource fixes it), so the only
+// input worth asking for is the resource — and switching sources must never
+// leave a model behind that the new endpoint cannot serve.
+{
+  check('the official URL is the OpenAI source', endpointSourceOf('https://api.openai.com/v1') === 'openai');
+  check('an azure host is the Azure source', endpointSourceOf('https://oai-imggen-test.openai.azure.com/openai/v1') === 'azure');
+  check('anything else is the custom source', endpointSourceOf('https://relay.example.com/v1') === 'custom');
+
+  const azureFull = 'https://oai-imggen-test.openai.azure.com/openai/v1';
+  check('a bare resource name is completed', azureEndpointFrom('oai-imggen-test') === azureFull, String(azureEndpointFrom('oai-imggen-test')));
+  check('a resource host is completed', azureEndpointFrom('oai-imggen-test.openai.azure.com') === azureFull, String(azureEndpointFrom('oai-imggen-test.openai.azure.com')));
+  check('a full endpoint is used as given', azureEndpointFrom(azureFull) === azureFull, String(azureEndpointFrom(azureFull)));
+  check('a trailing slash is not doubled', azureEndpointFrom(`${azureFull}/`) === azureFull, String(azureEndpointFrom(`${azureFull}/`)));
+  check('a full endpoint without a path gets the API path', azureEndpointFrom('https://oai-imggen-test.openai.azure.com') === azureFull, String(azureEndpointFrom('https://oai-imggen-test.openai.azure.com')));
+  check('surrounding spaces are ignored', azureEndpointFrom('  oai-imggen-test  ') === azureFull, String(azureEndpointFrom('  oai-imggen-test  ')));
+  check('a non-Azure address is refused', azureEndpointFrom('https://relay.example.com/v1') === null, String(azureEndpointFrom('https://relay.example.com/v1')));
+  check('empty input is refused', azureEndpointFrom('   ') === null);
+
+  const settings = menus.settings;
+  const dialogs = [];
+  const originalDialog = ctx.ui.showModalDialog;
+  ctx.ui.showModalDialog = async (spec) => { dialogs.push(spec); return { action: 'dismissed' }; };
+  await settings.execute({}, 'source:azure');
+  check('the Azure row asks for the resource, not a region', dialogs.at(-1)?.fields?.[0]?.key === 'endpoint', JSON.stringify(dialogs.at(-1)));
+  check('the Azure dialog explains the completion rule', String(dialogs.at(-1)?.description ?? '').includes('openai.azure.com'), String(dialogs.at(-1)?.description));
+
+  // A wrong host is refused with a message instead of being stored as a relay.
+  const before = calls.length;
+  ctx.ui.showModalDialog = async (spec) => {
+    dialogs.push(spec);
+    if (spec.fields?.[0]?.key === 'endpoint') return { action: 'save', values: { endpoint: 'https://relay.example.com/v1' } };
+    return { action: 'ok' };
+  };
+  await settings.execute({}, 'source:azure');
+  check('a non-Azure host is not stored as Azure', (await store.get('baseUrl')) === undefined, String(await store.get('baseUrl')));
+  check('the refusal is explained to the user', String(dialogs.at(-1)?.message ?? '').includes('relay.example.com'), String(dialogs.at(-1)?.message));
+
+  // Saving a resource name stores the completed endpoint.
+  ctx.ui.showModalDialog = async (spec) => {
+    dialogs.push(spec);
+    return spec.fields?.[0]?.key === 'endpoint'
+      ? { action: 'save', values: { endpoint: 'oai-imggen-test' } }
+      : { action: 'ok' };
+  };
+  await settings.execute({}, 'source:azure');
+  check('the completed endpoint is stored', (await store.get('baseUrl')) === azureFull, String(await store.get('baseUrl')));
+  const azureRows = await settings.getMenu({ surface: 'toolcase', minitoolId: 'image-gen' });
+  check('the Azure row marks itself in use', azureRows.find((item) => item.id === 'source:azure').description === locale['source.current'].replace('{url}', azureFull), azureRows.find((item) => item.id === 'source:azure').description);
+  check('the other sources are not marked', azureRows.filter((item) => item.id.startsWith('source:') && item.description.startsWith(locale['source.current'].split('{url}')[0].trim())).length === 1);
+
+  // Switching source must refresh the toolbar too: that stale list is exactly
+  // what a user reported still showing Image 2.6 after moving to Azure.
+  const updatesBefore = menus.notifyUpdates;
+  await store.set('defaultModel', 'gpt-image-2.6-flare');
+  ctx.ui.showModalDialog = async (spec) => { dialogs.push(spec); return { action: 'ok' }; };
+  await settings.execute({}, 'source:openai');
+  check('switching source notifies the Composer toolbar', menus.notifyUpdates > updatesBefore, `${updatesBefore} → ${menus.notifyUpdates}`);
+
+  const saveAzure = async (spec) => {
+    dialogs.push(spec);
+    return spec.fields?.[0]?.key === 'endpoint'
+      ? { action: 'save', values: { endpoint: 'oai-imggen-test' } }
+      : { action: 'ok' };
+  };
+  ctx.ui.showModalDialog = saveAzure;
+  await settings.execute({}, 'source:azure');
+  const menuAfterSwitch = await menus.composer['image-gen-settings'].getMenu({});
+  check('the toolbar no longer lists 2.6 after switching to Azure', !menuAfterSwitch.find((item) => item.id === 'set-model').children.some((child) => /2\.6/.test(child.id)), menuAfterSwitch.find((item) => item.id === 'set-model').children.map((child) => child.id).join(','));
+
+  // The 2.6 override cannot survive a move to an endpoint without it: the tool
+  // says so and falls back to that endpoint's own default.
+  await store.set('defaultModel', 'gpt-image-2.6-flare');
+  await settings.execute({}, 'source:azure');
+  check('an unusable default model is dropped, not kept', (await store.get('defaultModel')) === undefined, String(await store.get('defaultModel')));
+  const adjustedMessage = dialogs.filter((spec) => String(spec.message ?? '').includes('gpt-image-2.6-flare')).at(-1);
+  check('the model change is announced', !!adjustedMessage, JSON.stringify(dialogs.at(-1)));
+
+  // A model both endpoints serve is left alone.
+  await store.set('defaultModel', 'gpt-image-2.5-flare');
+  await settings.execute({}, 'source:openai');
+  check('a model both endpoints have is kept', (await store.get('defaultModel')) === 'gpt-image-2.5-flare', String(await store.get('defaultModel')));
+  await store.delete('defaultModel');
+
+  // Back to official clears the override, so the build's default keeps applying.
+  await settings.execute({}, 'source:openai');
+  check('the OpenAI row clears the stored endpoint', (await store.get('baseUrl')) === undefined, String(await store.get('baseUrl')));
+  ctx.ui.showModalDialog = originalDialog;
+}
+
+// 26 — an Azure endpoint needs its own model naming and its own model list.
 // Azure takes a deployment name (no dots) in `model` and only carries the
 // generations Microsoft published there, so a request that names 2.6 comes back
 // 404 DeploymentNotFound even though everything else was correct.

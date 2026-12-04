@@ -221,6 +221,55 @@ export function modelChoicesFor(baseUrl: string): typeof MODEL_CHOICES {
   });
 }
 
+// ── endpoint presets ─────────────────────────────────────────────────────────
+
+export type EndpointSource = 'openai' | 'azure' | 'custom';
+
+/**
+ * Which preset the saved URL belongs to. The URL stays the single source of
+ * truth — an extra "source" flag would only be able to disagree with it (and
+ * users can arrive here from an older version that only ever stored the URL).
+ */
+export function endpointSourceOf(baseUrl: string): EndpointSource {
+  if (isAzureEndpoint(baseUrl)) return 'azure';
+  return normalizeBaseUrl(baseUrl) === DEFAULT_BASE_URL ? 'openai' : 'custom';
+}
+
+/**
+ * Turn whatever the user typed for Azure into the resource's endpoint.
+ * Azure OpenAI has no region in the URL — the resource fixes its region when it
+ * is created — so the only thing worth asking for is the resource itself:
+ *
+ *   oai-imggen-test                              → https://oai-imggen-test.openai.azure.com/openai/v1
+ *   oai-imggen-test.openai.azure.com             → https://oai-imggen-test.openai.azure.com/openai/v1
+ *   https://oai-imggen-test.openai.azure.com     → https://oai-imggen-test.openai.azure.com/openai/v1
+ *   https://oai-imggen-test.openai.azure.com/openai/v1 → unchanged
+ *
+ * Returns null for anything that is not an Azure host, so the caller can say so
+ * instead of storing a URL that would silently behave like a relay.
+ */
+export function azureEndpointFrom(raw: unknown): string | null {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
+  let url: URL;
+  try {
+    url = new URL(hasScheme ? value : `https://${value.replace(/^\/+/, '')}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  let host = url.hostname.toLowerCase();
+  if (!host) return null;
+  // A bare resource name is completed into the resource's endpoint; the region
+  // is already fixed inside the resource, so there is nothing else to ask for.
+  if (!host.includes('.')) host = `${host}.openai.azure.com`;
+  if (!/(^|\.)azure\.com$/.test(host)) return null;
+  const port = url.port ? `:${url.port}` : '';
+  const path = url.pathname.replace(/\/+$/, '');
+  return `${url.protocol}//${host}${port}${path || '/openai/v1'}`;
+}
+
 // ── size ─────────────────────────────────────────────────────────────────────
 
 /** Sizes the docs call out as popular; any other valid WxH is accepted too. */
@@ -2137,16 +2186,57 @@ export function activate(ctx: finch.MiniToolContext): void {
   ctx.subscriptions.push(composerMenu);
 
   // The endpoint is setup, not a knob you flip between generations, so the key
-  // and the base URL live in the Toolcase / container settings menu.
+  // and the endpoint live in the Toolcase / container settings menu.
   // Shown on the settings row until the next probe, so the last result is still
   // visible after the dialog is dismissed.
   let lastProbe: string | undefined;
+
+  /**
+   * Everything that has to happen when the endpoint changes, in one place:
+   * the URL is stored, a default model the new endpoint cannot serve is dropped
+   * (with a message saying so, never silently), the cached toolbar rows are
+   * refreshed, and the previous probe result stops claiming anything about the
+   * endpoint that is no longer in use.
+   */
+  async function applyEndpoint(nextUrl: string): Promise<void> {
+    if (nextUrl === DEFAULT_BASE_URL) await ctx.storage.delete(BASE_URL_STORAGE_KEY);
+    else await ctx.storage.set(BASE_URL_STORAGE_KEY, nextUrl);
+    const storedModel = (await ctx.storage.get<string>(MODEL_STORAGE_KEY))?.trim() ?? '';
+    let adjusted = '';
+    if (storedModel && clampedModel(storedModel, nextUrl) !== storedModel) {
+      // Dropping the override means "use this endpoint's own default", which is
+      // what a user switching sources actually wants.
+      await ctx.storage.delete(MODEL_STORAGE_KEY);
+      adjusted = t('source.modelAdjusted', { from: storedModel, to: defaultModelFor(nextUrl) });
+    }
+    // The Composer toolbar keeps the rows it last rendered: without this the
+    // old list (an Azure user still seeing Image 2.6) stays on screen.
+    composerMenu?.notifyUpdate();
+    lastProbe = undefined;
+    if (adjusted) {
+      await ctx.ui.showModalDialog({
+        title: t('menu.model'),
+        message: adjusted,
+        actions: [{ id: 'ok', label: t('dialog.ok'), variant: 'primary' }],
+      });
+    }
+  }
 
   ctx.subscriptions.push(
     ctx.settingsMenu.register({
       async getMenu() {
         const storedBaseUrl = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
         const effectiveBaseUrl = storedBaseUrl && storedBaseUrl.trim() ? normalizeBaseUrl(storedBaseUrl) : DEFAULT_BASE_URL;
+        const source = endpointSourceOf(effectiveBaseUrl);
+        // Each preset is its own row, and the active one says so: a submenu would
+        // need the settings surface to render children, which it is not the place
+        // to assume.
+        const sourceRow = (id: EndpointSource, labelKey: string, icon: string, hintKey: string) => ({
+          id: `source:${id}`,
+          label: t(labelKey),
+          iconName: `ext:image-gen-icons/${icon}`,
+          description: source === id ? t('source.current', { url: effectiveBaseUrl }) : t(hintKey),
+        });
         const hasKeychainKey = !!(await ctx.secrets.get('OPENAI_API_KEY'));
         const hasStoredKey = !!(await ctx.storage.get<string>(API_KEY_STORAGE_KEY));
         const keyStatus = hasKeychainKey || hasStoredKey ? t('status.configured') : t('status.notSet');
@@ -2164,12 +2254,9 @@ export function activate(ctx: finch.MiniToolContext): void {
             iconName: 'ext:image-gen-icons/key-round',
             description: keyStatus,
           },
-          {
-            id: 'set-base-url',
-            label: t('menu.baseUrl'),
-            iconName: 'ext:image-gen-icons/link',
-            description: effectiveBaseUrl,
-          },
+          sourceRow('openai', 'source.openai', 'plug-zap', 'source.openai.hint'),
+          sourceRow('azure', 'source.azure', 'globe', 'source.azure.hint'),
+          sourceRow('custom', 'source.custom', 'link', 'source.custom.hint'),
           {
             id: 'set-proxy',
             label: t('menu.proxy'),
@@ -2213,10 +2300,53 @@ export function activate(ctx: finch.MiniToolContext): void {
           return;
         }
 
-        if (itemId === 'set-base-url') {
+        // Official: nothing to ask, nothing to store — the default URL is used
+        // whenever no override is saved, so it also keeps following the build.
+        if (itemId === 'source:openai') {
+          await applyEndpoint(DEFAULT_BASE_URL);
+          return;
+        }
+
+        if (itemId === 'source:azure') {
+          const stored = (await ctx.storage.get<string>(BASE_URL_STORAGE_KEY))?.trim() ?? '';
+          const result = await ctx.ui.showModalDialog({
+            title: t('source.azure'),
+            description: t('dialog.azure.desc'),
+            fields: [
+              {
+                key: 'endpoint',
+                label: t('source.azure'),
+                type: 'text',
+                placeholder: 'oai-imggen-test',
+                // Pre-fill only what the user would otherwise retype: the resource.
+                default: isAzureEndpoint(stored) ? stored : '',
+              },
+            ],
+            actions: [
+              { id: 'cancel', label: t('dialog.cancel') },
+              { id: 'save', label: t('dialog.save'), variant: 'primary' },
+            ],
+          });
+          if (result.action !== 'save') return;
+          const value = String(result.values?.endpoint ?? '').trim();
+          if (!value) return;
+          const endpoint = azureEndpointFrom(value);
+          if (!endpoint) {
+            await ctx.ui.showModalDialog({
+              title: t('dialog.invalidUrl.title'),
+              message: t('dialog.azure.invalid', { value }),
+              actions: [{ id: 'ok', label: t('dialog.ok'), variant: 'primary' }],
+            });
+            return;
+          }
+          await applyEndpoint(endpoint);
+          return;
+        }
+
+        if (itemId === 'source:custom') {
           const stored = await ctx.storage.get<string>(BASE_URL_STORAGE_KEY);
           const result = await ctx.ui.showModalDialog({
-            title: t('menu.baseUrl'),
+            title: t('source.custom'),
             description: t('dialog.baseUrl.desc', { default: DEFAULT_BASE_URL }),
             fields: [
               {
@@ -2234,8 +2364,10 @@ export function activate(ctx: finch.MiniToolContext): void {
           });
           if (result.action !== 'save') return;
           const value = String(result.values?.baseUrl ?? '').trim();
+          // An empty field is "back to the official endpoint", the same thing the
+          // OpenAI row does, rather than an endpoint nobody can send to.
           if (!value) {
-            await ctx.storage.delete(BASE_URL_STORAGE_KEY);
+            await applyEndpoint(DEFAULT_BASE_URL);
             return;
           }
           if (!isValidHttpUrl(value)) {
@@ -2246,7 +2378,7 @@ export function activate(ctx: finch.MiniToolContext): void {
             });
             return;
           }
-          await ctx.storage.set(BASE_URL_STORAGE_KEY, normalizeBaseUrl(value));
+          await applyEndpoint(normalizeBaseUrl(value));
           return;
         }
 
