@@ -152,12 +152,17 @@ const KEY_BACKGROUND = 'background';
 const KEY_LAST_APPLIED = 'lastApplied';
 const KEY_ACTIVE_MODE = 'activeMode';
 
-// ── Built-in presets: 3 light + 3 dark ─────────────────────────────────────
+// ── Built-in presets: 4 light + 4 dark ─────────────────────────────────────
 //
 // Each preset only sets the three axes the host cannot invent for it:
 //   · surface axis  bgRoot → bgMain → bgSidebar → bgElevated, one visible step
 //     apart. bgElevated keeps ≥ 12/255 from bgMain on purpose: below 8/255 the
 //     host treats the pair as flat and pushes elevated a full step itself.
+//     The step also has a fixed direction: on a light base elevated sits BELOW
+//     bgMain (cards are ink-lit paper resting on the page), on a dark base it
+//     sits ABOVE. A light preset with an elevated lighter than bgMain reads as
+//     "the card is the page" and no amount of border fixes it — tools/smoke.mjs
+//     asserts the direction so it cannot come back.
 //   · interaction axis — deliberately absent. bgHover / bgActive are a sheer
 //     veil over the current surface, not another surface, so they are left to
 //     the host's derivation (light: 6% / 12% ink over elevated, dark: 8% / 15%
@@ -193,7 +198,8 @@ export const BUILTIN_SKINS: BuiltinSkin[] = [
       bgRoot: '#f3faf6',
       bgMain: '#f3faf6',
       bgSidebar: '#e9f4ee',
-      bgElevated: '#ffffff',
+      // below bgMain and below bgSidebar, so a card reads as a card on both
+      bgElevated: '#dcece4',
       textPrimary: '#173226',
       textSecondary: '#4d6b5b',
       textTertiary: '#8aa79a',
@@ -210,13 +216,33 @@ export const BUILTIN_SKINS: BuiltinSkin[] = [
       bgRoot: '#fff4f0',
       bgMain: '#fff4f0',
       bgSidebar: '#fbe8e3',
-      bgElevated: '#ffffff',
+      // below bgMain and below bgSidebar, so a card reads as a card on both
+      bgElevated: '#f6dfd8',
       textPrimary: '#3a1f1d',
       textSecondary: '#7a4e49',
       textTertiary: '#b08a84',
       accent: '#e0527a',
       accentDim: '#fbdce6',
       border: '#f2d8d2',
+    },
+  },
+  {
+    id: 'light-moss',
+    name: 'Moss Paper',
+    base: 'light',
+    colors: {
+      bgRoot: '#e2ddce',
+      bgMain: '#f2efe6',
+      bgSidebar: '#ece8dc',
+      // aged paper: the card is a slightly darker sheet laid on the page, so it
+      // sits below bgMain and below bgSidebar
+      bgElevated: '#e6e1d2',
+      textPrimary: '#2a2a24',
+      textSecondary: '#6b6a5c',
+      textTertiary: '#96958a',
+      accent: '#2f7d5c',
+      accentDim: '#dce8dc',
+      border: '#dcd6c6',
     },
   },
   {
@@ -268,6 +294,25 @@ export const BUILTIN_SKINS: BuiltinSkin[] = [
       accent: '#0d9488',
       accentDim: '#0f3a35',
       border: '#23393c',
+    },
+  },
+  {
+    id: 'dark-moss',
+    name: 'Moss Night',
+    base: 'dark',
+    colors: {
+      // the dark twin of Moss Paper: same moss green, same warm-neutral greys,
+      // with the surface axis flipped so cards lift off the page
+      bgRoot: '#141613',
+      bgMain: '#1b1e1b',
+      bgSidebar: '#21241f',
+      bgElevated: '#282c26',
+      textPrimary: '#e6e4da',
+      textSecondary: '#a8a79b',
+      textTertiary: '#82816f',
+      accent: '#4e9a78',
+      accentDim: '#24332b',
+      border: '#2e322c',
     },
   },
 ];
@@ -828,7 +873,7 @@ function registerThemeTool(ctx: finch.MiniToolContext): finch.Disposable {
     description:
       'Design, apply, save, and remove Finch color skins. Changes take effect immediately, same as editing Appearance Settings.\n' +
       'action:\n' +
-      '  list    — list built-in presets (3 light + 3 dark) and the user\'s saved custom skins.\n' +
+      '  list    — list built-in presets (4 light + 4 dark) and the user\'s saved custom skins.\n' +
       '  current — read what is on screen right now: the theme preference and, when a custom skin is active, its name, base and colors. Call this before tweaking a skin you did not apply yourself instead of guessing a palette.\n' +
       '  apply   — apply a skin. Pass id to apply a built-in preset or a saved custom skin. To design and apply a new AI-generated skin in one step, omit id and pass name+base+colors instead; add save:true to also persist it as a custom skin in the same call. To switch back to Finch\'s own built-in theme instead of a custom color skin, pass systemTheme ("system"|"light"|"dark") and omit id/name/colors.\n' +
       '  save    — persist a skin into the custom library. Pass name+base+colors to save a specific palette (e.g. one just designed by AI), or omit colors to save the skin currently applied under a new name ("extract current skin").\n' +

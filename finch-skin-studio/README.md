@@ -7,7 +7,7 @@ Design and manage how Finch looks — Home background and color skins — from o
 - **Home background** — pick a local image for the Home background, choose whether it fills the window or tiles, and adjust its brightness. Clear it any time to go back to a plain theme surface.
 - **AI-designed skins** — ask the assistant to design a color skin ("设计一个薄荷绿的深色皮肤" / "design a mint dark skin") and it applies instantly. Like it? Save it to your personal skin library with one click.
 - **Extract your current skin** — already have a look you like? Save whatever is currently applied as a named custom skin, no need to remember the exact colors.
-- **6 built-in presets** — 3 light (Snow White, Mint Morning, Peach Cream) and 3 dark (Graphite, Midnight Berry, Deep Teal), ready to use immediately.
+- **8 built-in presets** — 4 light (Snow White, Mint Morning, Peach Cream, Moss Paper) and 4 dark (Graphite, Midnight Berry, Deep Teal, Moss Night), ready to use immediately.
 - **Switch back to Finch's own theme** — not just custom skins: a segmented control lets you drop back to Finch's built-in Auto/Light/Dark system theme at any time.
 - **Ask the AI to design one** — a small button next to that control drops a ready-made "design me a skin" request into the Composer, so you only have to add the mood or colors you want before sending.
 - **Copy & paste skins** — copy any custom skin to the clipboard as a small JSON snippet to back it up or share it, then paste it into another Finch to add it to that library.
@@ -24,7 +24,7 @@ Design and manage how Finch looks — Home background and color skins — from o
 ## Notes
 
 - Skin Studio reads what is actually on screen: "Save current skin" keeps the look you are really using — even one set from Appearance Settings or by the assistant directly — and the gallery highlights the card that matches it. On a Finch build without the read API it falls back to the last skin applied through Skin Studio.
-- Presets only define the surfaces (page, sidebar, cards). Hover and pressed tints are a thin veil Finch derives from the card color itself, so they always land at the strength the theme intends — a skin never has to guess them.
+- Presets only define the surfaces (page, sidebar, cards). Cards always sit one clear step off the page — **darker** on a light theme, **lighter** on a dark one — which is what makes a card read as a card instead of a highlight. Hover and pressed tints are a thin veil Finch derives from the card color itself, so they always land at the strength the theme intends — a skin never has to guess them.
 - Copied skin snippets only contain color values and a name — no personal data, background images, or paths.
 - All data (saved skins, last-set background path, dropped background copies) is stored locally in this mini tool's private storage; nothing is sent over the network.
 - Requires a Finch version whose Appearance API is enabled; older builds show a clear error instead of silently failing.
@@ -40,7 +40,7 @@ Design and manage how Finch looks — Home background and color skins — from o
 - **首页背景** — 选择一张本地图片作为首页背景，设置铺满或平铺，并调整明暗程度。随时可以清除，恢复为纯色主题底。
 - **AI 设计皮肤** — 直接让 AI 帮你设计一套配色（比如"设计一个薄荷绿的深色皮肤"），会立刻生效。喜欢的话一键保存到自己的皮肤库。
 - **提取当前皮肤** — 已经调出了满意的效果？把当前正在使用的配色保存为一个自定义皮肤，不用自己记颜色值。
-- **6 套内置预设** — 明亮 3 套（简白、薄荷晨光、蜜桃奶油）、深色 3 套（石墨深邃、深夜莓果、深海青碧），开箱即用。
+- **8 套内置预设** — 明亮 4 套（简白、薄荷晨光、蜜桃奶油、苔笺）、深色 4 套（石墨深邃、深夜莓果、深海青碧、苔笺夜读），开箱即用。
 - **随时切回 Finch 自带主题** — 不只是自定义皮肤：一个分段控件可以随时切回 Finch 内置的跟随系统/浅色/深色主题。
 - **让 AI 帮你设计** — 分段控件右侧有一个小按钮，点一下就会把一句现成的"帮我设计皮肤"需求插进输入框，你只要补上想要的氛围或颜色再发送即可。
 - **复制与粘贴皮肤** — 把任意自定义皮肤复制为一小段 JSON 文本用于备份或分享，也可以把别人发来的皮肤数据粘贴进来添加到自己的皮肤库。
@@ -57,7 +57,7 @@ Design and manage how Finch looks — Home background and color skins — from o
 ## 说明
 
 - 换肤工坊读的是屏幕上真正生效的外观：「保存当前皮肤」保存的就是你此刻正在用的配色——哪怕它是从外观设置或 AI 直接改上去的——画廊也会高亮真正匹配的那张卡片。若当前 Finch 版本没有这个读取接口，则退回为最近一次通过换肤工坊应用的皮肤。
-- 预设只定义表面（页面、侧栏、卡片）。悬停与按下是 Finch 自己从卡片色派生的一层薄纱，强度永远跟着主题走，皮肤不需要自己去猜。
+- 预设只定义表面（页面、侧栏、卡片）。卡片与页面永远拉开一档——浅色主题上卡片更**深**，深色主题上卡片更**浅**——这样卡片才像一张卡片，而不是页面上的一块高光。悬停与按下是 Finch 自己从卡片色派生的一层薄纱，强度永远跟着主题走，皮肤不需要自己去猜。
 - 复制出来的皮肤数据只包含颜色值和名称，不含个人数据、背景图或路径信息。
 - 所有数据（已保存的皮肤、最近设置的背景路径、拖放进来的背景图副本）都保存在本小程序的本地私有存储中，不会上传到网络。
 - 需要 Finch 版本已启用外观（Appearance）API；旧版本会给出明确的错误提示，而不是静默失败。

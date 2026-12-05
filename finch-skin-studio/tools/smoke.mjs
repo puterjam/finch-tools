@@ -7,7 +7,10 @@
  *      interaction axis (bgHover / bgActive are derived by the host from
  *      bgElevated), and bgElevated has to clear the host's "too flat" floor,
  *      otherwise Finch silently pushes the surface a full step and the skin
- *      looks nothing like the card;
+ *      looks nothing like the card. The floor is not enough on its own: a
+ *      light preset can clear Δ8 by going *lighter* than bgMain, which puts
+ *      cards on top of the page like a highlighter, so the direction is
+ *      asserted too (light: cards sink, dark: cards lift);
  *   2. the read path — ctx.appearance.getTheme() is authoritative when the
  *      build has it (a skin can arrive from Appearance Settings or AppCall and
  *      never pass through this mini tool), and every caller must fall back to
@@ -168,10 +171,10 @@ const FOREIGN = {
 // ── 1. palette contract ──────────────────────────────────────────────────────
 
 console.log('\n# built-in presets');
-check('6 presets, 3 light + 3 dark',
-  BUILTIN_SKINS.length === 6
-  && BUILTIN_SKINS.filter((s) => s.base === 'light').length === 3
-  && BUILTIN_SKINS.filter((s) => s.base === 'dark').length === 3);
+check('8 presets, 4 light + 4 dark',
+  BUILTIN_SKINS.length === 8
+  && BUILTIN_SKINS.filter((s) => s.base === 'light').length === 4
+  && BUILTIN_SKINS.filter((s) => s.base === 'dark').length === 4);
 check('ids unique', new Set(BUILTIN_SKINS.map((s) => s.id)).size === BUILTIN_SKINS.length);
 
 for (const skin of BUILTIN_SKINS) {
@@ -182,6 +185,12 @@ for (const skin of BUILTIN_SKINS) {
   // 8/255 is the host's MIN_ELEVATION_CHANNEL_DELTA; under it --bg-elevated is
   // overwritten and the preset no longer controls its own cards.
   check(`${skin.id}: elevated clears the flat floor (Δ=${delta})`, delta >= 8, `Δ ${delta} < 8`);
+  // Direction: a light page reads as paper, so cards sit *into* it (darker);
+  // a dark page has no paper metaphor, so cards lift off it (lighter).
+  const sinks = luminance(c.bgElevated) < luminance(c.bgMain);
+  check(`${skin.id}: elevated sits on the right side of the page (${skin.base})`,
+    skin.base === 'light' ? sinks : !sinks,
+    `bgMain ${c.bgMain} vs bgElevated ${c.bgElevated} — cards ${sinks ? 'sink' : 'lift'} on a ${skin.base} base`);
   check(`${skin.id}: body text stays readable on both surfaces`,
     contrast(c.textPrimary, c.bgMain) >= 4.5 && contrast(c.textPrimary, c.bgElevated) >= 4.5,
     `P/main ${contrast(c.textPrimary, c.bgMain).toFixed(2)} P/elev ${contrast(c.textPrimary, c.bgElevated).toFixed(2)}`);
