@@ -105,7 +105,7 @@ function collectTasks(view: EditorView): TaskHit[] {
         const cancelled = /^[\t ]\[-\](?=[\t ]|$)/.exec(rest);
         if (!cancelled) return;
         const markerFrom = ref.to + cancelled[0].length - 3;
-        push({ start: ref.from, markerFrom, markerTo: markerFrom + 3, textTo: item.to, state: 'cancelled' });
+        push({ start: ref.from, markerFrom, markerTo: markerFrom + 3, textTo: Math.min(item.to, line.to), state: 'cancelled' });
         return;
       }
       if (ref.name !== 'TaskMarker') return;
@@ -119,7 +119,10 @@ function collectTasks(view: EditorView): TaskHit[] {
         && view.state.doc.lineAt(itemMark.from).number === line.number
         ? itemMark.from : ref.from;
       const state = stateOf(view.state.sliceDoc(ref.from + 1, ref.from + 2).toLowerCase());
-      push({ start, markerFrom: ref.from, markerTo: ref.to, textTo: Math.max(task.to, ref.to), state });
+      // Strike only the marker's own line. A list item swallows the lines
+      // below it as lazy continuation, so `task.to` would also strike the
+      // next, independent tasks written without a blank line between them.
+      push({ start, markerFrom: ref.from, markerTo: ref.to, textTo: Math.min(task.to, line.to), state });
     } });
   }
   // Bare markers: quick notes are often written as `[ ] something` without

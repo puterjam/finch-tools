@@ -179,6 +179,14 @@ const firstCheckbox = boxes.first();
   assert.equal(await lastSave(), '1. [x] Ordered task\n- [ ] Typed task');
   await page.getByText('Typed task', { exact: true }).waitFor();
   assert.equal(await boxes.count(), 2);
+  // A list item swallows the following lines as lazy continuation; a
+  // completed task must still strike only its own line, not its neighbours.
+  await page.evaluate(() => window.showMarkdown('- [x] One\n[ ] Two\nThree'));
+  await page.waitForFunction(() => document.querySelectorAll('.cm-content > .cm-line').length === 3);
+  assert.deepEqual(await page.locator('.cm-content > .cm-line').evaluateAll((lines) => lines.map((line) => [
+    line.querySelectorAll('.cm-note-task-completed, .cm-note-task-cancelled').length,
+    line.querySelectorAll('.cm-note-task-box').length,
+  ])), [[1, 1], [0, 1], [0, 0]], 'Strike-through stops at the line end');
   assert.deepEqual(errors, []);
   console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets and editable tasks.');
 } finally {
