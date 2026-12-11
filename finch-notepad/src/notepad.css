@@ -83,7 +83,33 @@ body {
 .save-status { color: var(--np-text-3); font-size: 12px; white-space: nowrap; }
 
 .editor { flex: 1; min-height: 0; overflow: hidden; }
-.editor .cm-editor { height: 100%; }
+.editor > .cm-editor { height: 100%; --note-inset: clamp(1.5rem, 2.6vw, 2rem); }
+/* Line numbers live inside the left margin; the right margin mirrors it. */
+.editor > .cm-editor > .cm-scroller > .cm-gutters { flex: 0 0 var(--note-inset); min-width: 0; }
+.editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers { width: 100%; min-width: 0; }
+.editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement {
+  min-width: 0;
+  padding-inline: 0 0.4em;
+  text-align: end;
+  font-family: var(--finch-font-mono, ui-monospace, monospace);
+}
+.editor > .cm-editor > .cm-scroller > .cm-content {
+  flex: 1 1 0%;
+  width: auto;
+  max-width: none;
+  margin-inline: 0 var(--note-inset);
+  padding-block: 1.5rem;
+}
+.cm-note-task-box {
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0 0.16em 0 0;
+  font: inherit;
+  vertical-align: -0.1em;
+  accent-color: var(--np-accent);
+  cursor: pointer;
+}
+.cm-note-task-completed { color: var(--np-text-2); text-decoration: line-through; }
 
 /* ---- Drawer (notes list) ---- */
 .drawer-backdrop {

@@ -15,6 +15,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - Open **Notepad** from the left sidebar (or the Panel launcher) and start typing — saving is automatic.
 - Click the list icon to browse notes, grouped into **My notes** and **AI notes**.
 - Paste an image straight into a note; it's stored locally and referenced from the Markdown.
+- Type `/todo` on an empty line and choose **Task list**, or type `- [ ] Buy milk` directly. Click the checkbox to strike out the text (click again to undo the check). Enter adds the next task; Enter on an empty task exits the list.
 - To let the AI use it: "记下来：……" / "Add this to my notes: …" or "Read my latest note".
 
 ---
@@ -36,4 +37,5 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - 从左侧边栏（或面板启动器）打开**记事本**，直接输入 —— 自动保存。
 - 点列表图标浏览记事，按**我的记事**和 **AI 记录**分组。
 - 图片可以直接粘贴进记事，本地保存并在 Markdown 中引用。
+- 空行输入 `/todo` 并选择「待办清单」，或直接输入 `- [ ] 买牛奶`。点击方框即可勾选并划线，再点一次取消；回车续写下一项，在空待办上回车退出清单。
 - 让 AI 使用："记下来：……" / "把这段加到记事本"，或"读一下我最近的一条记事"。

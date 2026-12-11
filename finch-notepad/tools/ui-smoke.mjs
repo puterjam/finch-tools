@@ -29,6 +29,7 @@ try {
     const log = window.events = [];
     let deliver;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
+    window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
     window.finch = {
       onMessage(fn) { deliver = fn; },
       postMessage(m) {
@@ -70,8 +71,67 @@ try {
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: image, bubbles: true, cancelable: true }));
   });
   await page.waitForFunction(() => window.events.some((m) => m.type === 'save' && m.id === 'two' && m.markdown.includes('![Pasted image](')));
+  await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n\n```md\n- [ ] Text in code\n```\n\n'));
+  const layout = () => page.locator('#editor > .cm-editor').evaluate((root) => {
+    const scroller = root.querySelector(':scope > .cm-scroller');
+    const content = scroller.querySelector(':scope > .cm-content');
+    const outer = scroller.getBoundingClientRect();
+    const inner = content.getBoundingClientRect();
+    return { left: inner.left - outer.left, right: outer.left + scroller.clientWidth - inner.right,
+      ai: !!root.querySelector('.cm-ai-gutter, .cm-ai-hint-line') };
+  });
+  for (const width of [300, 560, 1100]) {
+    await page.setViewportSize({ width, height: 600 });
+    const { left, right, ai } = await layout();
+    assert.ok(Math.abs(left - right) < 1, `Uneven at ${width}px: ${left} / ${right}`);
+    assert.ok(left >= 24 && left <= 32, `Inset out of range: ${left}`);
+    assert.equal(ai, false);
+  }
+  const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });
+  await boxes.nth(2).waitFor();
+  assert.equal(await boxes.count(), 3, 'Fenced code must stay literal');
+  assert.equal(await boxes.nth(1).isChecked(), true);
+  assert.equal(await page.locator('.cm-line:has(.cm-note-task-box) .cm-md-bullet').count(), 0);
+  assert.equal(await boxes.nth(2).isChecked(), false, 'Nested item has its own status');
+  const firstCheckbox = boxes.first();
+  await firstCheckbox.click();
+  assert.equal(await firstCheckbox.isChecked(), true);
+  const firstTask = page.locator('.cm-note-task-completed').getByText('First task');
+  assert.equal(await firstTask.evaluate((el) => getComputedStyle(el).textDecorationLine), 'line-through');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[x\] First task/);
+  await page.getByText('First task', { exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  assert.equal(await firstCheckbox.isChecked(), false);
+  await page.getByText('First task', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /First task\n- \[ \] \n- \[X\]/);
+  await page.keyboard.press('Enter');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /First task\n\n- \[X\]/);
+  await page.locator('#editor > .cm-editor .cm-content').press('ControlOrMeta+End');
+  await page.keyboard.type('/todo');
+  await page.getByRole('option', { name: /Task list/ }).click();
+  const lastSave = () => page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown);
+  await page.waitForFunction(() => /\n- \[ \] $/.test(window.events.findLast((m) => m.type === 'save').markdown));
+  assert.equal(await boxes.count(), 4, 'A new empty task already shows a checkbox');
+  await page.keyboard.type('One more');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  assert.match(await lastSave(), /\n- \[x\] One more$/);
+  await boxes.last().click();
+  assert.match(await lastSave(), /\n- \[ \] One more$/);
+  await page.evaluate(() => window.showMarkdown('1. [x] Ordered task'));
+  await page.getByText('Ordered task', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.equal(await lastSave(), '1. [x] Ordered task\n2. [ ] ');
+  await page.keyboard.press('Enter');
+  assert.equal(await lastSave(), '1. [x] Ordered task\n');
+  await page.keyboard.type('- [ ] Typed task');
+  assert.equal(await lastSave(), '1. [x] Ordered task\n- [ ] Typed task');
+  await page.getByText('Typed task', { exact: true }).waitFor();
+  assert.equal(await boxes.count(), 2);
   assert.deepEqual(errors, []);
-  console.log('Notepad Chromium smoke passed: table, selection quotes in both scopes, creator groups, clipboard image.');
+  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets and editable tasks.');
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.close(resolve));

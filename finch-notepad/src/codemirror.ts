@@ -9,6 +9,7 @@ import { sql } from '@codemirror/lang-sql';
 import { yaml } from '@codemirror/lang-yaml';
 import { mermaid } from 'codemirror-lang-mermaid';
 import { infographicLanguageSupport } from './infographic';
+import { hasTaskCheckboxAt, markdownTaskList, taskCopy } from './task-list';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, defaultHighlightStyle, foldGutter, indentOnInput, bracketMatching, foldKeymap } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
@@ -28,7 +29,6 @@ import {
   Decoration,
   type DecorationSet,
   GutterMarker,
-  gutter,
   gutterLineClass,
   keymap,
   ViewPlugin,
@@ -76,11 +76,6 @@ interface MarkdownEditorHandle {
   setComfortWriting(on: boolean): void;
   setFocusMode(on: boolean): void;
   setAiWorkingLines(fromLine: number, toLine: number): void;
-  /** Hint shown on the caret's line while it is empty ("press space to…").
-   * `codeText` is used for blank lines inside fenced code blocks, where
-   * Markdown's slash-format menu is intentionally unavailable. Empty text
-   * turns the affordance off (AppPanel). */
-  setAiHint(text: string, codeText?: string): void;
   scrollDOM: HTMLElement;
   /**
    * Document-y of the bottom edge of the given 1-based line, or null when the
@@ -105,10 +100,6 @@ interface MarkdownEditorOptions {
    * host writes it to disk). Omit to fall back to embedding a data: URL
    * with no host round-trip at all. */
   onPasteImage?(file: File): Promise<string>;
-  /** Space pressed on an otherwise empty line, with the AI hint enabled.
-   * Return true to consume the key (the host opens its own prompt bar in
-   * place of the space that would have been typed), false to type normally. */
-  onAiHintTrigger?(info: { line: number; rect: { top: number; bottom: number; left: number; right: number } }): boolean;
   /** The user clicked the active App View rewrite indicator to stop its exact turn. */
   onAiWorkingCancel?(): void;
 }
@@ -422,10 +413,6 @@ const finchTheme = EditorView.theme({
   },
   '.cm-line:not(.tbl-table-widget .cm-line)': {
     boxSizing: 'border-box',
-    // Anchor the blank-line AI hint to the line's final laid-out box. The
-    // generated hint must be absolute because CodeMirror puts a literal
-    // <br> in every empty contenteditable line; an inline ::after can only
-    // flow after that <br>, i.e. onto a second visual row.
     position: 'relative',
     width: '100%',
     // Line spacing comes from CSS tokens so the toolbar's comfortable-
@@ -727,9 +714,6 @@ const finchTheme = EditorView.theme({
     width: '99% !important',
     // width: 'calc(49rem) !important',
     paddingInline: '24px',
-    // Empty-line AI hint is absolutely positioned, so it does not inherit
-    // padding layout. Give it the same content-start offset as code text.
-    '--cm-ai-hint-inline-offset': '26px',
     // Relative to the body size, so code follows the font-size menu like
     // everything else. A fixed px here would also freeze the `em` basis of
     // the line-height above and pull the gutter out of alignment.
@@ -1050,41 +1034,6 @@ const finchTheme = EditorView.theme({
     borderBottom: '1.5px solid var(--accent)',
     borderBottomLeftRadius: '5px',
     opacity: '0.45',
-  },
-  // The hint text itself comes from `--cm-ai-hint` (set by the host, empty
-  // when the affordance is off) so this stays out of the editable content.
-  '.cm-ai-hint-line::after': {
-    content: 'var(--cm-ai-hint, "")',
-    color: 'var(--muted)',
-    opacity: '0.5',
-    pointerEvents: 'none',
-    userSelect: 'none',
-    // Every empty CodeMirror content line carries a literal <br>. An inline
-    // ::after necessarily flows after it, creating the unwanted second
-    // visual row. Instead, cover this line's *actual final layout box* and
-    // vertically center within it. top+bottom+flex means the placement uses
-    // the browser-computed height — it automatically follows different
-    // font sizes, line-heights, symmetric line padding, code rows, and the
-    // comfort-writing mode without any brittle negative margin constants.
-    position: 'absolute',
-    top: '0',
-    bottom: '0',
-    // Normal source lines retain the existing 10px visual inset. Code rows
-    // override this token with their own content padding (24px), keeping the
-    // hint directly to the right of the code cursor rather than at the box edge.
-    left: 'var(--cm-ai-hint-inline-offset, 10px)',
-    display: 'flex',
-    alignItems: 'center',
-    // An empty line is otherwise zero-width. The phrase deliberately never
-    // wraps and never inherits prose's aggressive long-word breaking.
-    whiteSpace: 'nowrap',
-    wordBreak: 'keep-all',
-    overflowWrap: 'normal',
-  },
-  // Fenced-code blank lines deliberately expose only the AI affordance:
-  // Markdown block syntax is literal code there, so `/` must not be hinted.
-  '.cm-ai-hint-code-line::after': {
-    content: 'var(--cm-ai-hint-code, "")',
   },
   '.cm-activeLine': {
     backgroundColor: 'color-mix(in srgb, var(--text) 4%, transparent)',
@@ -2386,54 +2335,6 @@ const aiAddedGutterField = StateField.define<RangeSet<GutterMarker>>({
   },
 });
 
-const aiWorkingGutter = gutter({
-  class: 'cm-ai-gutter',
-  markers: (view) => RangeSet.join([
-    view.state.field(aiWorkingGutterField),
-    view.state.field(aiAddedGutterField),
-  ]),
-  initialSpacer: () => aiWorkingStartMarker,
-});
-
-// ---- "Press space for AI" hint on an empty line ---------------------------
-//
-// A line decoration rather than a widget: the hint text is delivered through
-// the `--cm-ai-hint` custom property and painted by a `::after` pseudo
-// element, so nothing is ever inserted into the editable DOM where it could
-// be selected, copied, or confuse CodeMirror's input handling. Setting that
-// property to an empty string (the AppPanel shell) makes the rule paint
-// nothing, which is also how the feature is switched off.
-const aiHintLine = Decoration.line({ class: 'cm-ai-hint-line' });
-const aiHintCodeLine = Decoration.line({ class: 'cm-ai-hint-line cm-ai-hint-code-line' });
-
-/** True when the caret sits, without a selection, on a blank line. */
-function aiHintTargetLine(state: EditorState): number | null {
-  const range = state.selection.main;
-  if (!range.empty) return null;
-  const line = state.doc.lineAt(range.head);
-  return line.text.trim() ? null : line.number;
-}
-
-const aiHintPlugin = ViewPlugin.fromClass(class {
-  decorations: DecorationSet;
-  constructor(view: EditorView) { this.decorations = this.build(view); }
-  update(update: ViewUpdate): void {
-    // `focusChanged` matters too: the hint is an affordance for the caret,
-    // so it should not linger on a blurred editor.
-    if (update.docChanged || update.selectionSet || update.focusChanged || update.viewportChanged) {
-      this.decorations = this.build(update.view);
-    }
-  }
-  build(view: EditorView): DecorationSet {
-    if (!view.hasFocus) return Decoration.none;
-    const lineNo = aiHintTargetLine(view.state);
-    if (lineNo == null) return Decoration.none;
-    const line = view.state.doc.line(lineNo);
-    const hint = isInsideFencedCodeBlock(view.state.doc, lineNo) ? aiHintCodeLine : aiHintLine;
-    return Decoration.set([hint.range(line.from)]);
-  }
-}, { decorations: (plugin) => plugin.decorations });
-
 class BulletWidget extends WidgetType {
   // Every bullet renders the same static glyph, but WidgetType's default
   // `eq()` reports "never equal". Since the live-preview pass rebuilds its
@@ -2840,7 +2741,9 @@ function computeMarkdownLivePreview(view: EditorView, previewLinks = true): Deco
       const bullet = UNORDERED_LIST_RE.exec(line.text);
       if (bullet) {
         const markerFrom = line.from + bullet[1].length;
-        ranges.push(Decoration.replace({ widget: new BulletWidget() }).range(markerFrom, markerFrom + 1));
+        if (!hasTaskCheckboxAt(view, markerFrom)) {
+          ranges.push(Decoration.replace({ widget: new BulletWidget() }).range(markerFrom, markerFrom + 1));
+        }
       }
 
       const heading = /^(#{1,6}\s+)/.exec(line.text);
@@ -2906,7 +2809,7 @@ function createMarkdownLivePreviewPlugin(previewLinks: boolean) {
       decorations: DecorationSet;
       constructor(view: EditorView) { this.decorations = computeMarkdownLivePreview(view, previewLinks); }
       update(update: ViewUpdate) {
-        if (update.docChanged || update.selectionSet || update.viewportChanged) {
+        if (update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
           this.decorations = computeMarkdownLivePreview(update.view, previewLinks);
         }
       }
@@ -3479,6 +3382,7 @@ const markdownSlashBlocks: Completion[] = [
   { label: '标题 3', detail: '###', apply: '### ', type: 'md-heading' },
   { label: '符号列表', detail: '-', apply: '- ', type: 'md-list' },
   { label: '有序列表', detail: '1.', apply: '1. ', type: 'md-list-ordered' },
+  { get label() { return taskCopy('list'); }, detail: '- [ ]', apply: '- [ ] ', type: 'md-task' },
   { label: '引用', detail: '>', apply: '> ', type: 'md-quote' },
   { label: '分隔线', detail: '---', apply: '---', type: 'md-minus' },
   { label: '代码', detail: '```', apply: '```', type: 'md-code' },
@@ -3533,7 +3437,8 @@ function markdownSlashAutocompleter(context: CompletionContext) {
   const options = markdownSlashBlocks.filter((option) => {
     const label = option.label.toLowerCase();
     const delimiter = (option.detail || '').toLowerCase();
-    return !query || label.includes(query) || delimiter.startsWith(query);
+    return !query || label.includes(query) || delimiter.startsWith(query)
+      || (option.type === 'md-task' && 'todo'.startsWith(query));
   });
   if (!options.length) return null;
   return {
@@ -3907,35 +3812,12 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
   }
   window.addEventListener('mouseup', onWindowMouseUp);
 
-  // "Press space to bring in the AI." Only fires while the hint is actually
-  // on screen — the host enabled it (AppView) and the caret sits alone on a
-  // blank line — and only consumes the key if the host says it took over,
-  // so Space always falls through to typing a space otherwise.
-  let aiHintText = '';
-  const aiHintKeymap = keymap.of([{
-    key: 'Space',
-    run: (target) => {
-      if (!aiHintText || !options.onAiHintTrigger) return false;
-      const lineNo = aiHintTargetLine(target.state);
-      if (lineNo == null) return false;
-      const coords = target.coordsAtPos(target.state.doc.line(lineNo).from);
-      if (!coords) return false;
-      return options.onAiHintTrigger({
-        line: lineNo,
-        rect: { top: coords.top, bottom: coords.bottom, left: coords.left, right: coords.right },
-      });
-    },
-  }]);
-
   const view = new EditorView({
     doc: options.value ?? '',
     parent: options.parent,
     extensions: [
-      // Listed before `markdownEditorKeymap` (and therefore before
-      // basicSetup's default bindings) so the empty-line Space hand-off
-      // gets first refusal on the key; it declines whenever the hint is
-      // off or the caret is not on a blank line, and Space types normally.
-      aiHintKeymap,
+      // Task Enter takes precedence over ordinary Markdown list continuation.
+      markdownTaskList,
       markdownEditorKeymap,
       markdownEditorSetup,
       // Replace CodeMirror's generic text/keyword glyphs with actual Lucide
@@ -3949,11 +3831,6 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
       codeGutterLineHighlighter,
       aiWorkingGutterField,
       aiAddedGutterField,
-      // After `lineNumbers()` on purpose: gutter columns are laid out in
-      // extension order, and this one is a zero-width overlay that paints in
-      // the margin right after the digits (see `.cm-gutters .cm-ai-gutter`).
-      aiWorkingGutter,
-      aiHintPlugin,
       selectionHighlightPlugin,
       markdownSupport,
       // Typing `|` on an empty line pops a table-size picker (2x2/3x3/4x4)
@@ -4223,14 +4100,6 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
     setAiWorkingLines(fromLine, toLine) {
       const active = fromLine > 0 && toLine >= fromLine;
       view.dispatch({ effects: setAiWorkingLines.of(active ? { fromLine, toLine } : null) });
-    },
-    setAiHint(text, codeText) {
-      aiHintText = text || '';
-      // `content` needs a CSS string literal, so quote/escape both phrases
-      // rather than interpolating them raw. Code rows use the shorter
-      // codeText because slash blocks are disabled inside fenced code.
-      view.dom.style.setProperty('--cm-ai-hint', aiHintText ? JSON.stringify(aiHintText) : '""');
-      view.dom.style.setProperty('--cm-ai-hint-code', codeText ? JSON.stringify(codeText) : '""');
     },
     scrollDOM: view.scrollDOM,
     lineBottom(line) {
