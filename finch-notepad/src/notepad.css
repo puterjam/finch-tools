@@ -250,7 +250,7 @@ button:focus-visible,
 .drawer.open { transform: translateX(0); }
 /* Wide enough for the editor and the list side by side: the list becomes a
    real column instead of a sheet over the text, and the toolbar button turns
-   into a toggle for it. The editor keeps 750px to itself. */
+   into a toggle for it. */
 .app.docked {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -614,7 +614,7 @@ const firstCheckbox = boxes.first();
   });
   assert.ok(boxesNow.drawerLeft >= boxesNow.editorRight - 1, 'The list sits beside the editor, not over it');
   assert.equal(Math.round(boxesNow.drawerRight), Math.round(boxesNow.toolbarRight), 'The column ends at the panel edge');
-  assert.ok(boxesNow.editorWidth >= 750, `The editor keeps 750px beside the list, got ${boxesNow.editorWidth}`);
+  assert.ok(boxesNow.editorWidth >= 750, `A 1400px panel leaves the editor room, got ${boxesNow.editorWidth}`);
   // Choosing a note must not fold the column away.
   await page.locator('.note-row').first().click();
   await page.waitForTimeout(200);
@@ -630,6 +630,19 @@ const firstCheckbox = boxes.first();
   await page.waitForTimeout(150);
   assert.equal(await dockedDrawer.isVisible(), true, 'The toggle brings it back');
   assert.equal(await page.locator('#btnList').getAttribute('aria-expanded'), 'true');
+  // The threshold is 900px, not "editor + list": exactly 900 still slides,
+  // 901 docks.
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.querySelector('#app').classList.contains('docked')), false,
+    '900px is still a sheet');
+  assert.equal(await page.locator('#drawer').evaluate((el) => el.classList.contains('open')), false,
+    'Nothing is pinned at 900px');
+  await page.setViewportSize({ width: 901, height: 700 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.querySelector('#app').classList.contains('docked')), true,
+    '901px pins the list');
+  assert.equal(await page.locator('#drawer').isVisible(), true);
   console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks, find/replace and the docked list.');
 } finally {
   await browser?.close();

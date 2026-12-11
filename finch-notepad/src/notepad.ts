@@ -517,17 +517,15 @@ function syncToolbarHeight(): void {
   const height = toolbar.offsetHeight;
   if (height > 0) document.documentElement.style.setProperty('--np-toolbar-height', `${height}px`);
 }
-// The list is a right-hand column. Narrow panels slide it over the text; once
-// the editor can keep 750px beside it, it simply stays there and the toolbar
-// button turns into a toggle. Nothing here measures the DOM: the drawer width
-// is a constant below the clamp, and `85vw` otherwise.
-const LIST_WIDTH = 300;
-const DOCK_MIN_EDITOR = 750;
+// The list is a right-hand column. Narrow panels slide it over the text; past
+// 900px the panel is wide enough to keep it there and the toolbar button turns
+// into a toggle.
+const DOCK_MIN_PANEL = 900;
 let docked = false;
 let listOff = false;
 const app = byId('app');
 function dockFits(): boolean {
-  return innerWidth - Math.min(LIST_WIDTH, innerWidth * 0.85) >= DOCK_MIN_EDITOR;
+  return innerWidth > DOCK_MIN_PANEL;
 }
 function applyDock(): void {
   const next = dockFits();
