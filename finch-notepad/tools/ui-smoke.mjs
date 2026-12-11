@@ -51,8 +51,10 @@ try {
   await line.click();
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+End');
-  // The affordance is a single button — no comment field to fill in.
+  // The affordance is a single button — no comment field to fill in, and no
+  // invented icon (only real Lucide paths are allowed in this tool).
   assert.equal(await page.locator('#quotePopup input, #quotePopup textarea').count(), 0);
+  assert.equal(await page.locator('#quotePopup svg').count(), 0);
   await page.getByRole('button', { name: 'Quote in composer' }).click();
   const draft = await page.evaluate(() => window.events.find((m) => m.type === 'draft'));
   assert.equal(draft.options.mode, 'append');

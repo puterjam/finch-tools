@@ -219,15 +219,15 @@ body {
 .note-row-time { display: block; font-size: 10.5px; color: var(--np-text-3); white-space: nowrap; }
 
 /* ---- Quote popup (selection → composer) ---- */
-/* One tap, no comment field: a floating action pill next to the selection. */
+/* One tap, no comment field: a floating action pill next to the selection.
+   Text only — a drawn icon here just read as decoration. */
 .quote-popup {
   position: fixed;
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px 0 8px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--np-border);
   border-radius: 8px;
   background: var(--np-bg-elevated);
@@ -241,7 +241,6 @@ body {
 .quote-popup:hover { background: var(--np-hover); }
 .quote-popup.hidden { display: none; }
 .quote-popup:disabled { opacity: 0.6; cursor: default; }
-.quote-popup svg { width: 14px; height: 14px; color: var(--np-accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .drawer { transition: none; }
