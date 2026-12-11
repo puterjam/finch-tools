@@ -31,14 +31,17 @@ try {
     const log = window.events = [];
     let deliver;
     let lastNote;
+    let lastSave;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
     window.hostResume = () => deliver({ type: 'resume' });
     window.aiEdit = (markdown) => deliver({ type: 'noteUpdated', note: { ...lastNote, updatedAt: (lastNote?.updatedAt ?? 0) + 60000, markdown } });
+    window.failSave = () => deliver({ type: 'saveError', id: lastSave.id, sequence: lastSave.sequence, message: 'disk full' });
     window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
     window.finch = {
       onMessage(fn) { deliver = (m) => { if (m?.type === 'note') lastNote = m.note; fn(m); }; },
       postMessage(m) {
         log.push(m);
+        if (m.type === 'save') lastSave = m;
         queueMicrotask(() => {
           if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes }); }
           if (m.type === 'resume') deliver({ type: 'note', note: lastNote, notes, resume: true });
@@ -168,10 +171,14 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   // otherwise Chinese reads a step bolder than the conversation next to it.
   assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '500');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).webkitFontSmoothing), 'antialiased');
-// No title in the page: the toolbar is actions on the left, status on the right.
+// No title in the page: the toolbar is actions on the left, find on the right.
 assert.equal(await page.locator('#noteTitle').count(), 0);
 assert.deepEqual(await page.locator('#toolbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
-  ['btnList', 'tool-sep', 'btnNew', 'btnFav', 'btnFind', 'spacer', 'retry', 'saveStatus']);
+  ['btnList', 'tool-sep', 'btnNew', 'btnFav', 'spacer', 'retry', 'btnFind']);
+// No standing save pill: the right end of the toolbar is the find button.
+assert.equal(await page.locator('#saveStatus').count(), 0, 'The save status is gone');
+assert.equal(await page.locator('#toolbar > *').last().getAttribute('id'), 'btnFind',
+  'Find sits at the far right');
 // Hovering shows our own tooltip under the control, never the native bubble.
 await page.locator('#btnNew').hover();
 await page.waitForTimeout(120);
@@ -248,7 +255,6 @@ const menuBox = await page.locator('#favMenu').boundingBox();
 const favBox = await page.locator('#btnFav').boundingBox();
 assert.equal(Math.round(menuBox.x), Math.round(favBox.x), 'The menu lines up with the button left edge');
 await page.keyboard.press('Escape');
-assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle(el).fontWeight), '500');
 // The editor's prose is the bundled Inter: the woff2 is served from the
 // package and the text actually renders in it (CJK keeps the system fallback).
 await page.evaluate(() => document.fonts.ready);
@@ -499,6 +505,11 @@ const firstCheckbox = boxes.first();
   await page.evaluate(() => window.hostResume());
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').length), titlesBefore + 1, 'A resume re-applies the tab title');
+  // With the standing save pill gone, a failed save is the one state the
+  // toolbar still reports: the retry button appears, carrying the reason.
+  await page.evaluate(() => window.failSave());
+  assert.equal(await page.locator('#retry').isVisible(), true, 'A failed save surfaces as retry');
+  assert.equal(await page.locator('#retry').getAttribute('title'), 'disk full', '…with the reason on it');
   assert.deepEqual(errors, []);
   console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks and find/replace.');
 } finally {

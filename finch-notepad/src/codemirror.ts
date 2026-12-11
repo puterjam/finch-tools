@@ -80,9 +80,8 @@ interface MarkdownEditorHandle {
   setFocusMode(on: boolean): void;
   setAiWorkingLines(fromLine: number, toLine: number): void;
   /** Open CodeMirror's find/replace panel, or close it when it is already
-   *  open (the toolbar button is a toggle). `replace` also focuses the
-   *  replacement field, which is what Mod-Alt-F does. */
-  toggleFind(replace?: boolean): void;
+   *  open (the toolbar button is a toggle). */
+  toggleFind(): void;
   findOpen(): boolean;
   scrollDOM: HTMLElement;
   /**
@@ -4112,21 +4111,13 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
     // One entry point for the toolbar button and the page-level shortcut, so
     // both land on CodeMirror's own panel (localized + themed above) instead
     // of two different find UIs.
-    toggleFind(replace) {
-      const open = !!view.dom.querySelector('.cm-panel.cm-search');
-      if (open) {
+    toggleFind() {
+      if (view.dom.querySelector('.cm-panel.cm-search')) {
         closeSearchPanel(view);
         view.focus();
         return;
       }
       openSearchPanel(view);
-      // openSearchPanel creates the panel inside its own dispatch, so the
-      // fields are queryable as soon as it returns.
-      if (replace) {
-        const field = view.dom.querySelector<HTMLInputElement>('.cm-panel.cm-search input[name=replace]');
-        field?.focus();
-        field?.select();
-      }
     },
     findOpen: () => !!view.dom.querySelector('.cm-panel.cm-search'),
     scrollDOM: view.scrollDOM,

@@ -20,7 +20,6 @@ const editorRoot = byId('editor');
 const toolbar = byId('toolbar');
 const listButton = byId<HTMLButtonElement>('btnList');
 const newButton = byId<HTMLButtonElement>('btnNew');
-const status = byId('saveStatus');
 const drawer = byId('drawer');
 const backdrop = byId('drawerBackdrop');
 const drawerClose = byId<HTMLButtonElement>('drawerClose');
@@ -98,8 +97,9 @@ function hostFontSize(): number {
 
 function report(key: keyof typeof copy.en, detail = ''): void {
   statusKey = key;
-  status.textContent = t(key);
-  status.title = detail;
+  // No permanent save pill any more: the only status the toolbar shows is a
+  // failure, which is the retry button appearing — with the reason on it.
+  retry.title = detail || t(key);
   retry.hidden = !failed;
 }
 // Icon-only controls get an accessible name *and* a tooltip.
@@ -125,7 +125,7 @@ function updateLabels(): void {
   quoteLabel.textContent = t(quoteKey);
   drawer.setAttribute('aria-label', t('list'));
   retry.textContent = t('retry');
-  status.textContent = t(statusKey);
+  if (failed) retry.title = t(statusKey);
   syncPanelTitle(); renderList();
 }
 // Tooltip placement: centred under the control, clamped to the viewport.
@@ -147,7 +147,7 @@ function hideTip(): void {
 }
 let panelTitle = '';
 // The page shows no title of its own: the Panel tab carries the note's name, so
-// the toolbar stays a row of actions with only the save status on the right.
+// the toolbar stays a row of actions, with find pinned to the right edge.
 // `force` re-applies it even when the text did not change — re-opening a single
 // panel resets the host's tab label to the tool name, and our dedupe would
 // otherwise conclude there is nothing to do.
@@ -463,12 +463,12 @@ function closeDrawer(restore: boolean): void {
 // The find bar is the editor's own panel, docked at the bottom of the editing
 // surface. Open it only after anything covering that surface is gone, or ⌘F
 // from the note list would build a panel behind the drawer.
-function openFind(replace = false): void {
+function openFind(): void {
   if (!editor) return;
   closePopup();
   closeFavMenu();
   closeDrawer(false);
-  editor.toggleFind(replace);
+  editor.toggleFind();
 }
 
 async function pasteImage(file: File): Promise<string> {
@@ -677,17 +677,21 @@ document.addEventListener('focusin', (event) => {
 });
 document.addEventListener('focusout', hideTip);
 window.addEventListener('scroll', hideTip, true);
-// Find & replace. CodeMirror's own keymap covers Mod-F (and Mod-Alt-F for the
-// replacement field) while focus is inside the editor or its search panel; this
-// fallback covers the rest of the page — the toolbar, the note list, a focused
-// row — where the shortcut would otherwise be a no-op.
-document.addEventListener('keydown', (event) => {
-  if (!(event.metaKey || event.ctrlKey) || event.shiftKey) return;
-  if (event.key.toLowerCase() !== 'f' || !editor) return;
-  if (editorRoot.contains(event.target as Node)) return;
+// Find. CodeMirror's own keymap covers Mod-F while focus is inside the editor
+// or its search panel; this fallback covers the rest of the page — the toolbar,
+// the note list, a focused row — where the shortcut would otherwise be a no-op.
+// It runs in the capture phase so nothing inside the page can swallow it first,
+// and accepts either the character or the physical key: with an IME active the
+// reported `key` is not always "f". Mod-Alt-F is deliberately left alone — that
+// combination is a global shortcut in the host app.
+window.addEventListener('keydown', (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+  if (event.key.toLowerCase() !== 'f' && event.code !== 'KeyF') return;
+  if (!editor || editorRoot.contains(event.target as Node)) return;
   event.preventDefault();
-  openFind(event.altKey);
-});
+  event.stopPropagation();
+  openFind();
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   // CodeMirror has already handled it inside the editor (search panel, table

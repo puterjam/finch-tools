@@ -4,7 +4,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 
 - **Opens where you left off.** Every time you open Notepad it goes straight back to the note you were editing. No file picker, no home screen.
 - **Four actions only.** The notes list, a new note, favorites, and find & replace. That's the whole interface — plus a full Markdown editor with tables and image paste.
-- **Find and replace.** `⌘F` / `Ctrl+F` opens the editor's find bar (or click the magnifier, which also works as a toggle); `⌘⌥F` jumps straight to the replacement field. Typing Chinese filters matches as you type, and replace-all is a single undo step.
+- **Find and replace.** The magnifier at the right end of the toolbar opens the editor's find bar (`⌘F` / `Ctrl+F` does the same once the panel has keyboard focus; clicking it again closes the bar). Typing Chinese filters matches as you type, and replace-all is a single undo step.
 - **Global, not per-session.** Notes live outside any conversation or Space, so the same memo is there no matter where you open Notepad (sidebar App View or the right-side Panel).
 - **Quote into the chat.** Select text and tap the quote button — it lands in the Composer as a removable chip titled with the excerpt itself, with the note it came from attached for the AI.
 - **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By Finch** tab, separate from yours), read them, and edit or append to them — an open editor refreshes itself unless you are mid-typing.
@@ -32,7 +32,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 
 - **每次回到上次的记事。** 打开记事本直接继续上次编辑的内容，没有文件选择器，没有首页。
 - **只有四个操作。** 记事列表、新建记事、收藏夹、查找替换，就是全部界面 —— 加上一个支持表格和图片粘贴的完整 Markdown 编辑器。
-- **查找替换。** `⌘F` / `Ctrl+F` 打开编辑器自带的查找条（也可以点工具栏的放大镜，再点一次收起）；`⌘⌥F` 直接跳到替换框。中文边打边匹配，全部替换只占一步撤销。
+- **查找替换。** 工具栏最右侧的放大镜打开编辑器自带的查找条（面板拿到键盘焦点后 `⌘F` / `Ctrl+F` 同一效果；再点一次收起）。中文边打边匹配，全部替换只占一步撤销。
 - **全局打通，不区分会话。** 记事不属于任何会话或空间，无论从哪里打开（侧边栏 App View 或右侧面板）都是同一份。
 - **框选引用到输入框。** 选中文字点一下引用按钮，进输入框的是一张可移除的引用卡片，标题就是选中的内容摘录，出处随卡片带给 AI。从左侧边栏引用会打开新对话草稿，不会自动发送。
 - **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里归到「由 Finch 创建」那一栏）、读取已有记事，也能改写或追加内容——打开的编辑器会立即刷新，除非你正在输入。

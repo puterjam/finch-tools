@@ -135,7 +135,6 @@ button:focus-visible,
   outline-offset: 0;
 }
 .spacer { flex: 1; }
-.save-status { color: var(--np-text-3); font-size: 11px; font-weight: 500; white-space: nowrap; }
 
 .editor { flex: 1; min-height: 0; overflow: hidden; }
 /* Body prose sits at font-medium, matching the shell and the rest of the panel;
