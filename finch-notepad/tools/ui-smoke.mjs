@@ -271,6 +271,10 @@ assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'p
   assert.equal(ring.style, 'solid');
   assert.match(ring.color, /0?\.2\b/, 'The focus ring is a 20% tint');
   assert.doesNotMatch(ring.color, /58, 109, 240/, 'The focus ring never uses the accent');
+// Only icon buttons carry a tooltip: the editing surface must stay quiet.
+await page.locator('.cm-content').hover();
+await page.waitForTimeout(150);
+assert.equal(await page.locator('#tip').isVisible(), false, 'The editor surface has no tooltip');
   await page.locator('.cm-content').evaluate((el) => {
     const image = new DataTransfer();
     image.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ikAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }));

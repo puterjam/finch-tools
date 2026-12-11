@@ -99,20 +99,25 @@ function report(key: keyof typeof copy.en, detail = ''): void {
   status.title = detail;
   retry.hidden = !failed;
 }
+// Icon-only controls get an accessible name *and* a tooltip.
 function label(element: HTMLElement, key: keyof typeof copy.en): void {
   element.setAttribute('aria-label', t(key));
-  // Ours, not the native `title` bubble: it has to appear below the control and
-  // vanish the moment a menu opens.
   element.dataset.tip = t(key);
+}
+// Everything else only needs the accessible name: a big editing surface or a
+// pill that already shows its own words must not sprout a bubble on hover.
+function aria(element: HTMLElement, key: keyof typeof copy.en): void {
+  element.setAttribute('aria-label', t(key));
+  delete element.dataset.tip;
 }
 function updateLabels(): void {
   document.documentElement.lang = locale;
   document.title = t('app');
   label(listButton, 'list'); label(newButton, 'new'); label(drawerClose, 'close');
   label(favButton, 'favList');
-  label(editorRoot, 'editor');
+  aria(editorRoot, 'editor');
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
-  label(popup, quoteKey);
+  aria(popup, quoteKey);
   quoteLabel.textContent = t(quoteKey);
   drawer.setAttribute('aria-label', t('list'));
   retry.textContent = t('retry');
