@@ -33,6 +33,7 @@ try {
     let lastNote;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
     window.hostResume = () => deliver({ type: 'resume' });
+    window.aiEdit = (markdown) => deliver({ type: 'noteUpdated', note: { ...lastNote, updatedAt: (lastNote?.updatedAt ?? 0) + 60000, markdown } });
     const assistant = 'Paia';
     window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
     window.finch = {
@@ -77,6 +78,12 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.locator('.tbl-table-widget .tbl-table').waitFor();
+  // An outside write (the AI) lands as a diff and flashes the lines it touched.
+  await page.evaluate(() => window.aiEdit('Selected words here\n\n| Item | Count |\n| --- | --- |\n| A | 2 |\n\n[ ] added by ai'));
+  await page.waitForFunction(() => document.querySelectorAll('.cm-line.cm-ai-changed').length > 0);
+  assert.match(await page.locator('.cm-content').textContent(), /added by ai/);
+  await page.waitForTimeout(2200);
+  assert.equal(await page.locator('.cm-line.cm-ai-changed').count(), 0, 'The flash clears itself');
   const line = page.locator('.cm-content > .cm-line').first();
   await line.click();
   await page.keyboard.press('Home');

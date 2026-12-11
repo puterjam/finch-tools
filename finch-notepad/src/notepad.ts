@@ -53,6 +53,8 @@ let imageId = 0;
 const images = new Map<number, (url?: string) => void>();
 let uploads = 0;
 let deletingId: string | undefined;
+/** The last text this page gave to the host (loaded or saved). */
+let sentText = "";
 let deleteTimer = 0;
 let statusKey: keyof typeof copy.en = 'loading';
 
@@ -175,6 +177,7 @@ function save(markdown: string): void {
   if (!current || !api) return;
   // Upload markers are temporary editor state, never part of a saved note.
   markdown = markdown.replace(/!\[Uploading image…\]\(pasting:[a-z0-9]+\)/g, '');
+  sentText = markdown;
   dirty = true;
   failed = false;
   report('saving');
@@ -185,6 +188,7 @@ function bind(note: Note, resume: boolean): void {
   current = note;
   dirty = false;
   failed = false;
+  sentText = note.markdown;
   setSwitching(false);
   if (changed) {
     editor?.destroy(); // Undo history belongs only to this note.
@@ -559,8 +563,19 @@ if (api) {
         break;
       case 'noteUpdated': {
         const note = m.note as Note;
-        if (current?.id === note.id && current.updatedAt < note.updatedAt && !dirty && !switching) {
-          current = note; editor?.setValue(note.markdown); closePopup(); syncPanelTitle();
+        // Safe to apply when the editor still shows the last text we handed to
+        // the host: widgets may have normalised the document since (that text
+        // was saved), but anything typed after that makes an outside write unsafe.
+        const inSync = !editor || editor.getValue() === sentText;
+        if (current?.id === note.id && current.updatedAt < note.updatedAt && inSync && !switching) {
+          current = note;
+          // An outside write (the AI editing or appending) goes in as a minimal
+          // diff, which also flashes the lines it touched; a wholesale setValue
+          // would replace the document and lose both the scroll anchor and the
+          // cue that something changed.
+          editor?.applyExternalValue(note.markdown);
+    sentText = note.markdown;
+          closePopup(); syncPanelTitle();
         }
         break;
       }

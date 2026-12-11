@@ -196,6 +196,22 @@ button:focus-visible,
 .cm-note-task-cancelled { color: var(--np-text-3); text-decoration: line-through; text-decoration-style: dashed; }
 .cm-note-task-box:indeterminate { accent-color: var(--np-text-3); }
 
+/* Lines an outside writer (the AI) just changed flash in the accent colour and
+   settle back — the "something appeared here" cue, borrowed from the Writing
+   tool. The decoration is cleared after ~2s, so the class is transient. */
+.cm-line.cm-ai-changed,
+.cm-line.cm-ai-changed * {
+  animation: note-ai-flash 1.9s cubic-bezier(0.33, 0, 0.2, 1) both;
+}
+@keyframes note-ai-flash {
+  0%, 26% { color: var(--np-accent); }
+  100% { color: inherit; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-line.cm-ai-changed,
+  .cm-line.cm-ai-changed * { animation: none; }
+}
+
 /* ---- Drawer (notes list) ---- */
 .drawer-backdrop {
   position: fixed;
