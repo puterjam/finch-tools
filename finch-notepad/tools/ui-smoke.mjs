@@ -134,6 +134,15 @@ try {
   assert.equal(await page.locator('#drawer header').count(), 0);
   assert.deepEqual(await page.locator('.drawer-top > *').evaluateAll((els) => els.map((el) => el.id)),
     ['drawerTabs', 'drawerClose']);
+  // Chrome is not text: the tabs, titles and timestamps must not be sweep-
+  // selectable, while the editor keeps a real selection.
+  assert.deepEqual(await page.evaluate(() => ({
+    drawer: getComputedStyle(document.querySelector('.drawer')).userSelect,
+    toolbar: getComputedStyle(document.querySelector('#toolbar')).userSelect,
+    editor: getComputedStyle(document.querySelector('.cm-content')).userSelect,
+  })), { drawer: 'none', toolbar: 'none', editor: 'auto' }, 'Only the editor is selectable');
+  // Toolbar controls use the small radius, not the card one.
+  assert.equal(await page.locator('#btnNew').evaluate((el) => getComputedStyle(el).borderTopLeftRadius), '6px');
   // The list is a column of the same page, not a card: it uses the toolbar's
   // background, so opening it looks like the panel sliding out.
   assert.equal(await page.evaluate(() => {

@@ -93,7 +93,7 @@ body {
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: var(--np-radius);
+  border-radius: var(--np-radius-sm);
   background: transparent;
   color: var(--np-text-2);
   cursor: pointer;
@@ -130,6 +130,17 @@ body {
   pointer-events: none;
 }
 [hidden] { display: none !important; }
+/* Chrome is not text: sweeping across the toolbar or the note list must not
+   leave a blue selection behind. The editor keeps its own selection (and
+   CodeMirror's, below); nothing else opts back in. */
+.toolbar,
+.drawer,
+.tip,
+.fav-menu,
+.quote-popup {
+  user-select: none;
+  -webkit-user-select: none;
+}
 /* One focus treatment for every control in the page: a light, 20% tint instead
    of the browser's accent ring (which read as a loud blue halo after Esc
    closed the list). */
