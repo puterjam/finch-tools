@@ -1519,6 +1519,13 @@ class MarkdownImageWidget extends WidgetType {
       && other.width === this.width;
   }
 
+  // CodeMirror's default here is `true` — "ignore every event inside the
+  // widget" — which swallows mousedown/click before the editor's own image
+  // handlers see them, so clicking the picture could neither select it nor
+  // open the preview. Hand events back to the editor; the resize handle
+  // keeps its own pointer listeners and the image is the only child left.
+  ignoreEvent(): boolean { return false; }
+
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('span');
     wrap.className = 'cm-md-image-wrapper';

@@ -88,6 +88,17 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
 // caption row is not part of a quick memo.
 assert.equal(await page.locator('.cm-md-image-wrapper .cm-md-image-caption').count(), 0);
 assert.equal(await page.locator('.cm-md-image-wrapper img').count(), 1);
+// The image must still be clickable: CodeMirror's widget default swallows
+// every event, which silently kills both selection and the preview click.
+await page.evaluate((src) => window.showMarkdown(`hello\n\n![Pasted image|200](${src})\n\nafter`),
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ikAAAAASUVORK5CYII=');
+const wrapper = page.locator('.cm-md-image-wrapper');
+await wrapper.waitFor();
+await page.waitForTimeout(200);
+await wrapper.click();
+await page.waitForTimeout(150);
+assert.equal(await page.locator('.cm-md-image-selected').count(), 1, 'Click selects the image');
+assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
   await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n- [-] Cancelled task\n[ ] Bare task\n[x] Bare done\n\n```md\n- [ ] Text in code\n[ ] Bare in code\n```\n\n'));
   // Measure the text box, not the container: the container can look balanced
   // while the reading column is flush against the numbers on one side.
