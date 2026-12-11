@@ -10,6 +10,7 @@
   --np-border: var(--finch-border, rgba(0, 0, 0, 0.08));
   --np-accent: var(--finch-accent, #3a6df0);
   --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
+  --np-star: var(--finch-warning, #e5a50a);
   --np-radius: var(--finch-radius-md, 8px);
   --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
   /* The reused Writing editor reads these semantic aliases. */
@@ -52,6 +53,10 @@ body {
   padding: 6px 10px;
   border-bottom: 1px solid var(--np-border);
   flex: 0 0 auto;
+  /* The toolbar stays above the drawer's scrim so its buttons (new note,
+     favorites) keep working while the list is open. */
+  position: relative;
+  z-index: 32;
 }
 .tool {
   display: inline-flex;
@@ -141,13 +146,13 @@ body {
 /* ---- Drawer (notes list) ---- */
 .drawer-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--np-toolbar-height, 0) 0 0 0;
   background: rgba(0, 0, 0, 0.18);
   z-index: 30;
 }
 .drawer {
   position: fixed;
-  top: 0;
+  top: var(--np-toolbar-height, 0);
   left: 0;
   bottom: 0;
   width: min(300px, 85vw);
@@ -266,6 +271,84 @@ body {
 .note-row:has(.note-row-delete:focus-visible) .note-row-delete { display: grid; }
 .note-row-delete:hover { background: var(--np-hover); color: var(--np-text); }
 .note-row-delete svg { width: 14px; height: 14px; }
+
+/* The left slot is one fixed 16px cell: a note reads with a file icon, and
+   that same cell turns into the star under the pointer (or stays a filled
+   star once favorited). Fixed cell, not a swap in flow, so the title never
+   shifts when the pointer arrives. */
+.note-row-mark {
+  display: grid;
+  flex: 0 0 16px;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--np-text-3);
+}
+.note-row-icon,
+.note-row-fav {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.note-row-icon svg, .note-row-fav svg { width: 14px; height: 14px; }
+.note-row-fav {
+  display: none;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--np-text-3);
+  cursor: pointer;
+}
+.note-row-fav svg { fill: none; }
+.note-row:hover .note-row-icon,
+.note-row:focus-within .note-row-icon { display: none; }
+.note-row:hover .note-row-fav,
+.note-row:focus-within .note-row-fav { display: grid; }
+.note-row-fav:hover { color: var(--np-star); }
+.note-row.fav .note-row-icon { display: none; }
+.note-row.fav .note-row-fav { display: grid; color: var(--np-star); }
+.note-row.fav .note-row-fav svg { fill: currentColor; }
+
+/* ---- Favorites menu (the toolbar star) ---- */
+.fav-menu {
+  position: fixed;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 150px;
+  max-width: min(260px, calc(100vw - 16px));
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--np-border);
+  border-radius: 10px;
+  background: var(--np-bg-elevated);
+  box-shadow: var(--np-shadow);
+}
+.fav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--np-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.fav-item:hover, .fav-item:focus-visible { background: var(--np-hover); outline: none; }
+.fav-item-star { display: grid; flex: 0 0 13px; place-items: center; color: var(--np-star); }
+.fav-item-star svg { width: 12px; height: 12px; fill: currentColor; }
+.fav-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-empty { margin: 6px 8px; color: var(--np-text-3); font-size: 11.5px; }
 
 /* ---- Quote popup (selection → composer) ---- */
 /* One tap, no comment field: a floating action pill next to the selection.

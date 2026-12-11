@@ -3,12 +3,12 @@ import type { WebviewBridgeApi } from 'finch';
 declare global { interface Window { finch?: WebviewBridgeApi } }
 type Editor = ReturnType<typeof window.MarkdownCodeMirror.create>;
 type Selection = NonNullable<ReturnType<Editor['getSelection']>>;
-interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: number }
+interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: number; fav?: boolean }
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteFailed: '删除失败，可重试', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', deleteFailed: 'Could not delete — try again', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteFailed: '删除失败，可重试', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', deleteFailed: 'Could not delete — try again', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -17,6 +17,7 @@ const t = (key: keyof typeof copy.en) => copy[lang][key];
 const api = window.finch;
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const editorRoot = byId('editor');
+const toolbar = byId('toolbar');
 const listButton = byId<HTMLButtonElement>('btnList');
 const newButton = byId<HTMLButtonElement>('btnNew');
 const title = byId('noteTitle');
@@ -29,6 +30,15 @@ const drawerTabs = byId('drawerTabs');
 const retry = byId<HTMLButtonElement>('retry');
 const popup = byId<HTMLButtonElement>('quotePopup');
 const quoteLabel = byId('quoteLabel');
+const favButton = byId<HTMLButtonElement>('btnFav');
+const favMenu = byId('favMenu');
+
+// Real Lucide geometry (star, file-text), inlined: the page ships without an
+// icon dependency, and a hand-guessed path is the kind of thing a user spots.
+const STAR_PATH = '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>';
+const FILE_PATH = '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>';
+const TRASH_PATH = '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>';
+const icon = (inner: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 let current: Note | undefined;
 let notes: Meta[] = [];
 let editor: Editor | undefined;
@@ -96,6 +106,7 @@ function updateLabels(): void {
   document.documentElement.lang = locale;
   document.title = t('app');
   label(listButton, 'list'); label(newButton, 'new'); label(drawerClose, 'close');
+  label(favButton, 'favList');
   label(editorRoot, 'editor');
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
   label(popup, quoteKey);
@@ -114,6 +125,7 @@ function setSwitching(value: boolean): void {
   editorRoot.inert = value;
   newButton.disabled = value || !api;
   listButton.disabled = value || !api;
+  favButton.disabled = value || !api;
   drawerList.inert = value;
 }
 function request(type: 'ready' | 'newNote' | 'openNote' | 'resume', id?: string): void {
@@ -196,7 +208,9 @@ function renderTabs(): void {
 
 function renderList(): void {
   if (drawer.inert) return;
-  const focusedId = (document.activeElement as HTMLElement | null)?.dataset.noteId;
+  const active = document.activeElement as HTMLElement | null;
+  const focusedId = active?.dataset.noteId;
+  const focusedStar = active?.classList.contains('note-row-fav') === true;
   renderTabs();
   drawerList.replaceChildren();
   // One flat, filtered list: the tabs already say who created what, so group
@@ -215,7 +229,30 @@ function renderList(): void {
     row.className = 'note-row'; row.dataset.noteId = note.id;
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
+    if (note.fav) row.classList.add('fav');
     if (note.id === current?.id) { row.classList.add('active'); row.setAttribute('aria-current', 'true'); }
+    // The left slot always occupies the same 16px: a note reads with a file
+    // icon, and the same slot becomes the star under the pointer (or stays a
+    // filled star once favorited) so nothing in the row shifts.
+    const mark = document.createElement('span');
+    mark.className = 'note-row-mark';
+    const file = document.createElement('span');
+    file.className = 'note-row-icon';
+    file.innerHTML = icon(FILE_PATH);
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'note-row-fav';
+    star.dataset.noteId = note.id;
+    star.setAttribute('aria-pressed', String(note.fav === true));
+    const favLabel = note.fav ? t('unfav') : t('fav');
+    star.setAttribute('aria-label', favLabel);
+    star.title = favLabel;
+    star.innerHTML = icon(STAR_PATH);
+    star.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void toggleFav(note);
+    });
+    mark.append(file, star);
     const name = document.createElement('span');
     name.className = 'note-row-title';
     name.textContent = note.title || t('untitled');
@@ -231,26 +268,85 @@ function renderList(): void {
     remove.dataset.noteId = note.id;
     remove.setAttribute('aria-label', t('delete'));
     remove.title = t('delete');
-    remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>';
+    remove.innerHTML = icon(TRASH_PATH);
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
       void deleteNote(note);
     });
-    row.append(name, time, remove);
+    row.append(mark, name, time, remove);
     row.addEventListener('click', (event) => {
-      if ((event.target as HTMLElement).closest('.note-row-delete')) return;
+      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav')) return;
       open();
     });
     row.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if ((event.target as HTMLElement).closest('.note-row-delete')) return;
+      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav')) return;
       event.preventDefault();
       open();
     });
     drawerList.append(row);
-    if (focusedId === note.id) row.focus({ preventScroll: true });
+    if (focusedId === note.id) (focusedStar && note.fav ? star : row).focus({ preventScroll: true });
   }
 }
+async function toggleFav(note: Meta): Promise<void> {
+  const next = note.fav !== true;
+  // Optimistic: the star answers the click immediately, and the list the
+  // backend broadcasts afterwards is the final word on the stored flag.
+  notes = notes.map((item) => item.id === note.id ? { ...item, fav: next } : item);
+  renderList();
+  if (!favMenu.hidden) renderFavMenu();
+  if (!api) return;
+  api.postMessage({ type: 'toggleFav', id: note.id, fav: next });
+}
+
+function renderFavMenu(): void {
+  favMenu.replaceChildren();
+  const favorites = notes.filter((note) => note.fav);
+  if (!favorites.length) {
+    const empty = document.createElement('p');
+    empty.className = 'fav-empty';
+    empty.textContent = t('favEmpty');
+    favMenu.append(empty);
+    return;
+  }
+  for (const note of favorites) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'fav-item';
+    item.setAttribute('role', 'menuitem');
+    const star = document.createElement('span');
+    star.className = 'fav-item-star';
+    star.innerHTML = icon(STAR_PATH);
+    const text = document.createElement('span');
+    text.className = 'fav-item-title';
+    text.textContent = note.title || t('untitled');
+    item.append(star, text);
+    item.addEventListener('click', () => {
+      closeFavMenu();
+      if (note.id === current?.id) { closeDrawer(true); return; }
+      request('openNote', note.id);
+    });
+    favMenu.append(item);
+  }
+}
+function openFavMenu(): void {
+  renderFavMenu();
+  favMenu.hidden = false;
+  const rect = favButton.getBoundingClientRect();
+  const margin = 8;
+  const { offsetWidth: w, offsetHeight: h } = favMenu;
+  favMenu.style.left = `${Math.max(margin, Math.min(rect.right - w, innerWidth - w - margin))}px`;
+  favMenu.style.top = `${Math.max(margin, Math.min(rect.bottom + 6, innerHeight - h - margin))}px`;
+  favButton.setAttribute('aria-expanded', 'true');
+  favMenu.querySelector<HTMLElement>('.fav-item')?.focus();
+}
+function closeFavMenu(restore = false): void {
+  if (favMenu.hidden) return;
+  favMenu.hidden = true;
+  favButton.setAttribute('aria-expanded', 'false');
+  if (restore) favButton.focus();
+}
+
 async function deleteNote(note: Meta): Promise<void> {
   if (!api) return;
   let confirmed = false;
@@ -286,8 +382,16 @@ async function deleteNote(note: Meta): Promise<void> {
   }, 1500);
 }
 
+// The drawer starts below the toolbar (measured, not a magic pixel value), so
+// the toolbar's own buttons stay usable while the list is open.
+function syncToolbarHeight(): void {
+  const height = toolbar.offsetHeight;
+  if (height > 0) document.documentElement.style.setProperty('--np-toolbar-height', `${height}px`);
+}
 function openDrawer(): void {
   closePopup();
+  closeFavMenu();
+  syncToolbarHeight();
   drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = false;
   listButton.setAttribute('aria-expanded', 'true');
   renderList();
@@ -393,6 +497,7 @@ if (api) {
         notes = m.notes as Meta[];
         if (typeof m.assistant === 'string' && m.assistant) assistantName = m.assistant;
         bind(m.note as Note, m.resume === true);
+        if (!favMenu.hidden) renderFavMenu();
         if (m.fresh === true) editor?.focusEnd();
         if (deletingId && !notes.some((meta) => meta.id === deletingId)) {
           deletingId = undefined;
@@ -408,6 +513,7 @@ if (api) {
           report('saved');
         }
         renderList();
+        if (!favMenu.hidden) renderFavMenu();
         break;
       }
       case 'saved':
@@ -437,6 +543,7 @@ if (api) {
 
 newButton.addEventListener('click', () => request('newNote'));
 listButton.addEventListener('click', openDrawer);
+favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
 drawerClose.addEventListener('click', () => closeDrawer(true));
 backdrop.addEventListener('click', () => closeDrawer(true));
 retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
@@ -444,14 +551,22 @@ editorRoot.addEventListener('mouseup', offerQuote);
 editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isComposing) offerQuote(); });
 editorRoot.addEventListener('scroll', closePopup, true);
 popup.addEventListener('click', () => { void quote(); });
-window.addEventListener('resize', closePopup);
-document.addEventListener('pointerdown', (e) => { if (!popup.contains(e.target as Node)) closePopup(); });
+window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); });
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as Node;
+  if (!popup.contains(target)) closePopup();
+  // The star menu is a popover: a click anywhere else dismisses it, the same
+  // way the quote pill behaves.
+  if (!favMenu.contains(target) && !favButton.contains(target)) closeFavMenu();
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!popup.classList.contains('hidden')) { closePopup(); editor?.focus(); }
+  else if (!favMenu.hidden) closeFavMenu(true);
   else if (!drawer.inert) closeDrawer(true);
 });
 updateLabels();
+syncToolbarHeight();
 try {
   const stored = localStorage.getItem('notepad.filter');
   if (stored === 'all' || stored === 'user' || stored === 'ai') filter = stored;

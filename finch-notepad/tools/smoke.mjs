@@ -79,6 +79,20 @@ try {
   assert.equal((await readdir(join(storagePath, 'assets'))).length, 1);
   await fresh.send('pasteImage', { requestId: 3, data, mimeType: 'image/svg+xml' });
   assert.equal(fresh.last('pasteImageError').requestId, 3);
+  // Favorites are a property of the note, not of the panel: they are written
+  // to the index, broadcast to every panel, and marked in the AI's listing.
+  const favTarget = fresh.last('note').notes.find((n) => n.id === second.id);
+  await fresh.send('toggleFav', { id: favTarget.id, fav: true });
+  assert.equal(fresh.last('notesChanged').notes.find((n) => n.id === favTarget.id).fav, true);
+  assert.equal(a.last('notesChanged').notes.find((n) => n.id === favTarget.id).fav, true,
+    'Every panel hears about a favorite');
+  assert.equal(JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'))
+    .notes.find((n) => n.id === favTarget.id).fav, true, 'Favorites survive on disk');
+  assert.match((await execute({ action: 'list' })).content[0].text, /★/);
+  await fresh.send('toggleFav', { id: favTarget.id, fav: false });
+  assert.equal(fresh.last('notesChanged').notes.find((n) => n.id === favTarget.id).fav, undefined);
+  assert.equal('fav' in JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'))
+    .notes.find((n) => n.id === favTarget.id), false, 'Unfavoriting drops the flag instead of storing false');
   // Deleting a note another panel has open only refreshes the list…
   const aiNote = fresh.last('note').notes.find((n) => n.source === 'ai');
   await fresh.send('deleteNote', { id: second.id });

@@ -44,6 +44,13 @@ try {
             note: { ...note, id: 'fresh', title: '未命名笔记', markdown: '# 未命名笔记\n\n' },
           });
           if (m.type === 'pasteImage') deliver({ type: 'pastedImage', requestId: m.requestId, url: 'data:image/png;base64,' + m.data });
+          if (m.type === 'toggleFav') {
+            const target = notes.find((n) => n.id === m.id);
+            if (target) {
+              if (m.fav) target.fav = true; else delete target.fav;
+            }
+            deliver({ type: 'notesChanged', notes });
+          }
         if (m.type === 'deleteNote') {
           const index = notes.findIndex((n) => n.id === m.id);
           if (index >= 0) {
@@ -130,6 +137,30 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   await secondRow.locator('.note-row-delete').click();
   await page.waitForFunction((expected) => document.querySelectorAll('.note-row').length === expected, rowsBefore - 1);
   assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'deleteNote')), true);
+  // Left slot: file icon at rest, the same cell becomes the star on hover, and
+  // a favorited note keeps a filled yellow star instead of the icon.
+  const markRow = page.locator('.note-row').first();
+  assert.equal(await markRow.locator('.note-row-icon').isVisible(), true);
+  assert.equal(await markRow.locator('.note-row-fav').isVisible(), false);
+  await markRow.hover();
+  assert.equal(await markRow.locator('.note-row-fav').isVisible(), true);
+  await markRow.locator('.note-row-fav').click();
+  await page.waitForFunction(() => document.querySelector('.note-row.fav') !== null);
+  assert.deepEqual(await page.evaluate(() => window.events.filter((m) => m.type === 'toggleFav').at(-1)),
+    { type: 'toggleFav', id: 'one', fav: true });
+  await page.mouse.move(2, 2);
+  assert.equal(await page.locator('.note-row.fav .note-row-icon').isVisible(), false, 'A favorite keeps the star, not the file icon');
+  assert.equal(await page.locator('.note-row.fav .note-row-fav svg').evaluate((el) => getComputedStyle(el).fill),
+    'rgb(229, 165, 10)', 'The star fills yellow');
+  // The toolbar star lists what was favorited, and picks it.
+  await page.locator('#btnFav').click();
+  const favMenu = page.locator('#favMenu');
+  assert.equal(await favMenu.isVisible(), true);
+  assert.equal(await favMenu.locator('.fav-item').count(), 1);
+  assert.match(await favMenu.locator('.fav-item-title').first().textContent(), /Selected words here/);
+  await page.keyboard.press('Escape');
+  assert.equal(await favMenu.isVisible(), false);
+  assert.equal(await page.locator('#btnFav').getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('.cm-editor').first().evaluate((el) => getComputedStyle(el).fontSize),
     '15px', 'Editor follows the host font size instead of a fixed 16px');
   await page.getByRole('button', { name: /AI memo/ }).click();

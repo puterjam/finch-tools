@@ -9,6 +9,7 @@ interface NoteMeta {
   source: 'user' | 'ai';
   createdAt: number;
   updatedAt: number;
+  fav?: boolean;
 }
 interface NoteIndex { notes: NoteMeta[]; lastNoteId?: string }
 interface Note extends NoteMeta { path: string; markdown: string }
@@ -203,6 +204,19 @@ export function activate(ctx: finch.MiniToolContext): void {
       send(state, { type: 'notesChanged', notes: sorted(index) });
     }
   }
+  async function setFavorite(id: unknown, fav: unknown): Promise<void> {
+    if (typeof id !== 'string' || !noteId.test(id)) throw new Error('Note not found');
+    const index = await readIndex();
+    const meta = index.notes.find((note) => note.id === id);
+    if (!meta) throw new Error('Note not found');
+    // Absent means "not a favorite": keeping the flag off the record keeps the
+    // index tidy and lets older indexes load unchanged.
+    if (fav === true) meta.fav = true; else delete meta.fav;
+    await writeIndex(index);
+    // Everyone, sender included: the star reflects what was written, not what
+    // the click hoped for.
+    broadcast({ type: 'notesChanged', notes: sorted(index) });
+  }
   async function pasteImage(state: PanelState, message: Record<string, unknown>): Promise<void> {
     const { requestId, data, mimeType } = message;
     try {
@@ -243,6 +257,10 @@ export function activate(ctx: finch.MiniToolContext): void {
           }
           break;
         case 'pasteImage': if (state.ready) return pasteImage(state, message); break;
+        case 'toggleFav':
+          return serial(() => setFavorite(message.id, message.fav)).catch((error: unknown) => {
+            send(state, { type: 'error', message: detail(error) });
+          });
         case 'deleteNote':
           // Return the job itself so a caller that awaits its message is
           // ordered after the deletion, exactly like the other handlers.
@@ -301,7 +319,7 @@ action:
         const untitled = t('untitled', 'Untitled');
         switch (input.action) {
           case 'list': {
-            const lines = sorted(index).map((n) => `- [${n.id}] ${n.title || untitled} · ${n.source} · ${new Date(n.updatedAt).toISOString()}`);
+            const lines = sorted(index).map((n) => `- [${n.id}]${n.fav ? ' ★' : ''} ${n.title || untitled} · ${n.source} · ${new Date(n.updatedAt).toISOString()}`);
             return response(lines.join('\n') || t('empty', 'No notes yet.'));
           }
           case 'read': {
