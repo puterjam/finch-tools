@@ -166,10 +166,15 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.deepEqual(await page.evaluate(() => window.events.filter((m) => m.type === 'toggleFav').at(-1)),
     { type: 'toggleFav', id: 'one', fav: true });
   await page.mouse.move(2, 2);
-  assert.equal(await opacityOf(page.locator('.note-row.fav .note-row-icon')), '0', 'A favorite keeps the star, not the file icon');
+  assert.equal(await opacityOf(page.locator('.note-row.fav .note-row-icon')), '0', 'A favorite keeps the bookmark, not the file icon');
   assert.equal(await page.locator('.note-row.fav .note-row-fav svg').evaluate((el) => getComputedStyle(el).fill),
-    'rgb(229, 165, 10)', 'The star fills yellow');
-  // The toolbar star lists what was favorited, and picks it.
+    'rgb(229, 165, 10)', 'The bookmark fills in');
+  // Real Lucide geometry: bookmark on the row, folder-bookmark in the toolbar.
+  assert.match(await page.locator('.note-row.fav .note-row-fav svg').evaluate((el) => el.innerHTML),
+    /M17 3a2 2 0 0 1 2 2v15/, 'The row mark is Lucide bookmark');
+  assert.match(await page.locator('#btnFav svg').evaluate((el) => el.innerHTML),
+    /M12 6v7\.751/, 'The toolbar entry is Lucide folder-bookmark');
+  // The toolbar entry lists what was favorited, and picks it.
   await page.locator('#btnFav').click();
   const favMenu = page.locator('#favMenu');
   assert.equal(await favMenu.isVisible(), true);

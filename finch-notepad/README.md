@@ -7,7 +7,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 - **Global, not per-session.** Notes live outside any conversation or Space, so the same memo is there no matter where you open Notepad (sidebar App View or the right-side Panel).
 - **Quote into the chat.** Select text and tap the quote button — it lands in the Composer as a removable chip titled with the excerpt itself, with the note it came from attached for the AI.
 - **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By {assistant}** tab, separate from yours) and read existing ones.
-- **Favorites.** Every row leads with a file icon; hover it and the same spot turns into a star. Click to favorite — the star fills in and stays. The star in the toolbar lists your favorites so you can jump straight to one.
+- **Favorites.** Every row leads with a file icon; hover it and the same spot turns into a bookmark. Click to favorite — the bookmark fills in and stays. The folder-bookmark button in the toolbar lists your favorites so you can jump straight to one.
 
 Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fresh chat draft; in the right-side panel it goes into the current draft. Nothing is sent automatically.
 
@@ -15,7 +15,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 
 - Open **Notepad** from the left sidebar (or the Panel launcher) and start typing — saving is automatic.
 - The notepad button in the message input opens it without leaving the chat.
-- Click the list icon to browse notes, filtered by **All / Mine / By {assistant}** tabs; each row shows a friendly time (today's clock, yesterday, or the date). Hover a row's left icon to turn it into a star and favorite the note; the toolbar star lists everything you starred.
+- Click the list icon to browse notes, filtered by **All / Mine / By {assistant}** tabs; each row shows a friendly time (today's clock, yesterday, or the date). Hover a row's left icon to turn it into a bookmark and favorite the note; the toolbar folder-bookmark lists everything you kept.
 - Paste an image straight into a note; it's stored locally and referenced from the Markdown.
 - Type `/todo` on an empty line and choose **Task list**, or type `[ ] Buy milk` — a leading `- ` is optional. Click the checkbox to strike out the text (click again to undo the check). `[x]` is done and `[-]` is set aside; Mod/Ctrl+Enter cycles all three. Enter adds the next task; Enter on an empty task exits the list.
 - To let the AI use it: "记下来：……" / "Add this to my notes: …" or "Read my latest note".
@@ -31,7 +31,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - **全局打通，不区分会话。** 记事不属于任何会话或空间，无论从哪里打开（侧边栏 App View 或右侧面板）都是同一份。
 - **框选引用到输入框。** 选中文字点一下引用按钮，进输入框的是一张可移除的引用卡片，标题就是选中的内容摘录，出处随卡片带给 AI。从左侧边栏引用会打开新对话草稿，不会自动发送。
 - **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里归到「由 {助手名} 创建」那一栏），也能读取已有记事。
-- **收藏。** 每行最左侧是一个文件图标，鼠标移上去同一个位置变成星标，点一下即收藏，星标变黄并常驻。工具栏的星标按钮会列出所有收藏，点一条直接跳过去。
+- **收藏。** 每行最左侧是一个文件图标，鼠标移上去同一个位置变成书签，点一下即收藏，书签变黄并常驻。工具栏的书签夹按钮会列出所有收藏，点一条直接跳过去。
 
 记事以 Markdown 文件保存在本地。
 
@@ -39,7 +39,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 
 - 从左侧边栏（或面板启动器）打开**记事本**，直接输入 —— 自动保存。
 - 输入框工具栏里的记事本按钮可以随时打开，不用离开对话。
-- 点列表图标浏览记事，顶部用**全部 / 我的 / 由 {助手名} 创建**三个 tab 过滤；每行显示「今天 15:26 / 昨天 / 12 月 11 日」这样的时间。鼠标移到某行左侧图标会变成星标，点一下就能收藏；工具栏的星标按钮里是全部收藏。
+- 点列表图标浏览记事，顶部用**全部 / 我的 / 由 {助手名} 创建**三个 tab 过滤；每行显示「今天 15:26 / 昨天 / 12 月 11 日」这样的时间。鼠标移到某行左侧图标会变成书签，点一下就能收藏；工具栏的书签夹按钮里是全部收藏。
 - 图片可以直接粘贴进记事，本地保存并在 Markdown 中引用。
 - 空行输入 `/todo` 并选择「待办清单」，或直接输入 `[ ] 买牛奶` —— 前面的 `- ` 可以省略。点击方框即可勾选并划线，再点一次取消；`[x]` 表示完成，`[-]` 表示搁置（横杠方框 + 虚线划掉），Mod/Ctrl+Enter 在三种状态间循环。回车续写下一项，在空待办上回车退出清单。
 - 让 AI 使用："记下来：……" / "把这段加到记事本"，或"读一下我最近的一条记事"。

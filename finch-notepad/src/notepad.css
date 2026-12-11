@@ -10,7 +10,7 @@
   --np-border: var(--finch-border, rgba(0, 0, 0, 0.08));
   --np-accent: var(--finch-accent, #3a6df0);
   --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
-  --np-star: var(--finch-warning, #e5a50a);
+  --np-fav: var(--finch-warning, #e5a50a);
   --np-radius: var(--finch-radius-md, 8px);
   --np-radius-sm: var(--finch-radius-sm, 6px);
   --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
@@ -274,9 +274,9 @@ body {
 .note-row-delete svg { width: 14px; height: 14px; }
 
 /* The left slot is one fixed 16px cell: a note reads with a file icon, and
-   that same cell turns into the star under the pointer (or stays a filled
-   star once favorited). Both layers sit in the same grid cell and fade, so
-   the title never shifts; the star keeps its place in the tab order and
+   that same cell turns into the bookmark under the pointer (or stays a
+   filled bookmark once favorited). Both layers sit in the same grid cell and fade, so
+   the title never shifts; the bookmark keeps its place in the tab order and
    shows itself when it takes focus from the keyboard. */
 .note-row-mark {
   display: grid;
@@ -296,7 +296,7 @@ body {
   transition: opacity 0.12s ease;
 }
 .note-row-icon svg, .note-row-fav svg { width: 14px; height: 14px; }
-/* Decorative: the row handles the click, and the star underneath must be able
+/* Decorative: the row handles the click, and the bookmark underneath must be able
    to receive its own. */
 .note-row-icon { pointer-events: none; }
 .note-row-fav {
@@ -311,17 +311,17 @@ body {
 }
 .note-row-fav svg { fill: none; }
 /* Hover, not focus: opening the list focuses the current row, and that must
-   still read as a note (file icon), not as a star already on offer. */
+   still read as a note (file icon), not as a bookmark already on offer. */
 .note-row:hover .note-row-icon { opacity: 0; }
 .note-row:hover .note-row-fav { opacity: 1; pointer-events: auto; }
 .note-row-fav:focus-visible { opacity: 1; pointer-events: auto; }
 .note-row:has(.note-row-fav:focus-visible) .note-row-icon { opacity: 0; }
-.note-row-fav:hover { color: var(--np-star); }
+.note-row-fav:hover { color: var(--np-fav); }
 .note-row.fav .note-row-icon { opacity: 0; }
-.note-row.fav .note-row-fav { opacity: 1; pointer-events: auto; color: var(--np-star); }
+.note-row.fav .note-row-fav { opacity: 1; pointer-events: auto; color: var(--np-fav); }
 .note-row.fav .note-row-fav svg { fill: currentColor; }
 
-/* ---- Favorites menu (the toolbar star) ---- */
+/* ---- Favorites menu (the toolbar folder-bookmark) ---- */
 .fav-menu {
   position: fixed;
   z-index: 45;
@@ -354,8 +354,8 @@ body {
   cursor: pointer;
 }
 .fav-item:hover, .fav-item:focus-visible { background: var(--np-hover); outline: none; }
-.fav-item-star { display: grid; flex: 0 0 13px; place-items: center; color: var(--np-star); }
-.fav-item-star svg { width: 12px; height: 12px; fill: currentColor; }
+.fav-item-bookmark { display: grid; flex: 0 0 13px; place-items: center; color: var(--np-fav); }
+.fav-item-bookmark svg { width: 12px; height: 12px; fill: currentColor; }
 .fav-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fav-empty { margin: 6px 8px; color: var(--np-text-3); font-size: 11.5px; }
 

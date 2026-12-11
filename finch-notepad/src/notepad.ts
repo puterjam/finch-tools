@@ -33,9 +33,10 @@ const quoteLabel = byId('quoteLabel');
 const favButton = byId<HTMLButtonElement>('btnFav');
 const favMenu = byId('favMenu');
 
-// Real Lucide geometry (star, file-text), inlined: the page ships without an
-// icon dependency, and a hand-guessed path is the kind of thing a user spots.
-const STAR_PATH = '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>';
+// Real Lucide geometry (bookmark, file-text, trash), inlined: the page ships
+// without an icon dependency, and a hand-guessed path is the kind of thing a
+// user spots.
+const BOOKMARK_PATH = '<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>';
 const FILE_PATH = '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>';
 const TRASH_PATH = '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>';
 const icon = (inner: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -210,7 +211,7 @@ function renderList(): void {
   if (drawer.inert) return;
   const active = document.activeElement as HTMLElement | null;
   const focusedId = active?.dataset.noteId;
-  const focusedStar = active?.classList.contains('note-row-fav') === true;
+  const focusedMark = active?.classList.contains('note-row-fav') === true;
   renderTabs();
   drawerList.replaceChildren();
   // One flat, filtered list: the tabs already say who created what, so group
@@ -232,27 +233,27 @@ function renderList(): void {
     if (note.fav) row.classList.add('fav');
     if (note.id === current?.id) { row.classList.add('active'); row.setAttribute('aria-current', 'true'); }
     // The left slot always occupies the same 16px: a note reads with a file
-    // icon, and the same slot becomes the star under the pointer (or stays a
-    // filled star once favorited) so nothing in the row shifts.
+    // icon, and the same slot becomes the bookmark under the pointer (or stays
+    // a filled bookmark once favorited) so nothing in the row shifts.
     const mark = document.createElement('span');
     mark.className = 'note-row-mark';
     const file = document.createElement('span');
     file.className = 'note-row-icon';
     file.innerHTML = icon(FILE_PATH);
-    const star = document.createElement('button');
-    star.type = 'button';
-    star.className = 'note-row-fav';
-    star.dataset.noteId = note.id;
-    star.setAttribute('aria-pressed', String(note.fav === true));
+    const bookmark = document.createElement('button');
+    bookmark.type = 'button';
+    bookmark.className = 'note-row-fav';
+    bookmark.dataset.noteId = note.id;
+    bookmark.setAttribute('aria-pressed', String(note.fav === true));
     const favLabel = note.fav ? t('unfav') : t('fav');
-    star.setAttribute('aria-label', favLabel);
-    star.title = favLabel;
-    star.innerHTML = icon(STAR_PATH);
-    star.addEventListener('click', (event) => {
+    bookmark.setAttribute('aria-label', favLabel);
+    bookmark.title = favLabel;
+    bookmark.innerHTML = icon(BOOKMARK_PATH);
+    bookmark.addEventListener('click', (event) => {
       event.stopPropagation();
       void toggleFav(note);
     });
-    mark.append(file, star);
+    mark.append(file, bookmark);
     const name = document.createElement('span');
     name.className = 'note-row-title';
     name.textContent = note.title || t('untitled');
@@ -285,12 +286,12 @@ function renderList(): void {
       open();
     });
     drawerList.append(row);
-    if (focusedId === note.id) (focusedStar && note.fav ? star : row).focus({ preventScroll: true });
+    if (focusedId === note.id) (focusedMark && note.fav ? bookmark : row).focus({ preventScroll: true });
   }
 }
 async function toggleFav(note: Meta): Promise<void> {
   const next = note.fav !== true;
-  // Optimistic: the star answers the click immediately, and the list the
+  // Optimistic: the bookmark answers the click immediately, and the list the
   // backend broadcasts afterwards is the final word on the stored flag.
   notes = notes.map((item) => item.id === note.id ? { ...item, fav: next } : item);
   renderList();
@@ -314,13 +315,13 @@ function renderFavMenu(): void {
     item.type = 'button';
     item.className = 'fav-item';
     item.setAttribute('role', 'menuitem');
-    const star = document.createElement('span');
-    star.className = 'fav-item-star';
-    star.innerHTML = icon(STAR_PATH);
+    const bookmark = document.createElement('span');
+    bookmark.className = 'fav-item-bookmark';
+    bookmark.innerHTML = icon(BOOKMARK_PATH);
     const text = document.createElement('span');
     text.className = 'fav-item-title';
     text.textContent = note.title || t('untitled');
-    item.append(star, text);
+    item.append(bookmark, text);
     item.addEventListener('click', () => {
       closeFavMenu();
       if (note.id === current?.id) { closeDrawer(true); return; }
@@ -555,8 +556,8 @@ window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); });
 document.addEventListener('pointerdown', (e) => {
   const target = e.target as Node;
   if (!popup.contains(target)) closePopup();
-  // The star menu is a popover: a click anywhere else dismisses it, the same
-  // way the quote pill behaves.
+  // The favorites menu is a popover: a click anywhere else dismisses it, the
+  // same way the quote pill behaves.
   if (!favMenu.contains(target) && !favButton.contains(target)) closeFavMenu();
 });
 document.addEventListener('keydown', (e) => {

@@ -213,7 +213,7 @@ export function activate(ctx: finch.MiniToolContext): void {
     // index tidy and lets older indexes load unchanged.
     if (fav === true) meta.fav = true; else delete meta.fav;
     await writeIndex(index);
-    // Everyone, sender included: the star reflects what was written, not what
+    // Everyone, sender included: the mark reflects what was written, not what
     // the click hoped for.
     broadcast({ type: 'notesChanged', notes: sorted(index) });
   }
