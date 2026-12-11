@@ -158,11 +158,24 @@ export function activate(ctx: finch.MiniToolContext): void {
     };
     pending.set(owner, save);
   }
+  // A panel can be opened pinned to one note (`payload.noteId`). Anything else —
+  // no payload, an unknown id — falls back to "the note you were last in", which
+  // is what every fresh instance of a multi-instance panel should show.
+  function pinnedNoteId(state: PanelState): string | undefined {
+    const payload = state.panel.payload as { noteId?: unknown } | null | undefined;
+    const id = payload?.noteId;
+    return typeof id === 'string' && noteId.test(id) ? id : undefined;
+  }
   async function showNote(state: PanelState, type: string, id?: unknown): Promise<void> {
     await flushSaves();
     const index = await readIndex();
-    const note = type === 'newNote' ? await createNote(index, 'user', blankNote())
-      : type === 'openNote' ? await readNote(index, id) : await openLast(index);
+    let note: Note | undefined;
+    if (type === 'newNote') note = await createNote(index, 'user', blankNote());
+    else if (type === 'openNote') note = await readNote(index, id);
+    else {
+      const pinned = pinnedNoteId(state);
+      note = (pinned ? await readNote(index, pinned) : undefined) ?? await openLast(index);
+    }
     if (!note) throw new Error('Note not found');
     if (index.lastNoteId !== note.id) {
       index.lastNoteId = note.id;

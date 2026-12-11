@@ -9,6 +9,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 - **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By {assistant}** tab, separate from yours) and read existing ones.
 - **Favorites.** Every row leads with a file icon; hover it and the same spot turns into a bookmark. Click to favorite — the bookmark fills in and stays. The folder-bookmark button in the toolbar lists your favorites so you can jump straight to one.
 - **Inter for the prose.** The editor's body text is set in Inter (Latin subset, bundled with the tool, SIL Open Font License); Chinese falls back to your system font.
+- **Side by side.** Panels are independent instances: open Notepad more than once and each one keeps its own note, with the tab labelled by that note's name.
 
 Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fresh chat draft; in the right-side panel it goes into the current draft. Nothing is sent automatically.
 
@@ -34,6 +35,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里归到「由 {助手名} 创建」那一栏），也能读取已有记事。
 - **收藏。** 每行最左侧是一个文件图标，鼠标移上去同一个位置变成书签，点一下即收藏，书签变黄并常驻。工具栏的书签夹按钮会列出所有收藏，点一条直接跳过去。
 - **正文用 Inter。** 编辑器正文是随包发布的 Inter（拉丁子集，SIL Open Font License），中文仍回落到系统字体。
+- **可以并排多开。** 面板实例彼此独立：从面板启动器再打开一次记事本，两边各看各的记事，标签名就是那条记事的标题。
 
 记事以 Markdown 文件保存在本地。
 

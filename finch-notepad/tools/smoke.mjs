@@ -15,10 +15,10 @@ activate({
   tools: { register(tool) { execute = tool.execute; return disposable(); } },
   composerActions: { register(id, provider) { composerAction = { id, provider }; return Object.assign(disposable(), { notifyUpdate() {} }); } },
 });
-function panel(id) {
+function panel(id, payload) {
   let receive, dispose, visible;
   const events = [];
-  openPanel({ id, postMessage: async (m) => { events.push(structuredClone(m)); },
+  openPanel({ id, payload, postMessage: async (m) => { events.push(structuredClone(m)); },
     onDidReceiveMessage(fn) { receive = fn; return disposable(); },
     onDidChangeVisibility(fn) { visible = fn; return disposable(); },
     onDidDispose(fn) { dispose = fn; return disposable(); },
@@ -28,6 +28,8 @@ function panel(id) {
 }
 
 try {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.finch.contributes.appPanel.instanceMode, 'multiple', 'Notepad panels open side by side');
   const a = panel('app-view'), b = panel('session-panel');
   await Promise.all([a.send('ready'), b.send('ready')]);
   const first = a.last('note').note;
@@ -93,6 +95,14 @@ try {
   assert.equal(fresh.last('notesChanged').notes.find((n) => n.id === favTarget.id).fav, undefined);
   assert.equal('fav' in JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'))
     .notes.find((n) => n.id === favTarget.id), false, 'Unfavoriting drops the flag instead of storing false');
+  // A multi-instance panel can be pinned to a note through its payload; an
+  // unknown or missing id falls back to the last-opened note.
+  const pinned = panel('pinned', { noteId: second.id });
+  await pinned.send('ready');
+  assert.equal(pinned.last('note').note.id, second.id, 'payload.noteId picks the note');
+  const fallback = panel('fallback', { noteId: '../nope' });
+  await fallback.send('ready');
+  assert.equal(fallback.last('note').notes.length > 0, true, 'A bad payload still opens a note');
   // Deleting a note another panel has open only refreshes the list…
   const aiNote = fresh.last('note').notes.find((n) => n.source === 'ai');
   await fresh.send('deleteNote', { id: second.id });
