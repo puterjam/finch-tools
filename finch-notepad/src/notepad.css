@@ -85,33 +85,42 @@ body {
 .editor { flex: 1; min-height: 0; overflow: hidden; }
 .editor > .cm-editor {
   height: 100%;
-  /* The line numbers sit inside the left margin, so the right side has to
-     carry the same total: gutter + text pad. Text then starts and ends the
-     same distance from the pane edge, at every width. */
-  --note-gutter: clamp(1.25rem, 3vw, 1.75rem);
-  --note-pad-left: 0.625rem;
-  --note-pad-right: calc(var(--note-gutter) + var(--note-pad-left));
+  /* One inset the text sits at, on both sides. The number gutter takes a
+     fixed strip at the very left edge and the content's left padding is the
+     remainder, so `gutter + padding-left === padding-right === inset` — the
+     text block is centred in the pane no matter how wide the numbers get. */
+  --note-inset: clamp(2rem, 5vw, 2.5rem);
+  --note-gutter: 1.75rem;
 }
 .editor > .cm-editor > .cm-scroller > .cm-gutters {
   flex: 0 0 var(--note-gutter);
+  width: var(--note-gutter);
   min-width: var(--note-gutter);
 }
-.editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers { width: 100%; min-width: 0; }
-.editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement {
+.editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers {
+  width: 100%;
   min-width: 0;
-  padding-inline: 0 0.4em;
-  text-align: end;
+  /* Three-digit numbers are wider than the strip; let the last glyph use the
+     cell's own padding instead of clipping it away. */
+  overflow: visible;
+}
+.editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement {
+  width: 100%;
+  min-width: 0;
+  padding: 0 0.25rem;
+  text-align: start;
+  white-space: nowrap;
   font-family: var(--finch-font-mono, ui-monospace, monospace);
 }
 /* Full-width column, never the writing editor's centred 50rem measure: the
    pane is narrow, so a fixed measure would leave one side flush and the
-   other padded. Symmetry comes from padding, not from centring. */
+   other padded. Symmetry comes from one equal inset, not from centring. */
 .editor > .cm-editor > .cm-scroller > .cm-content {
   flex: 1 1 0%;
   width: auto;
   max-width: none;
   margin-inline: 0;
-  padding-inline: var(--note-pad-left) var(--note-pad-right);
+  padding-inline: calc(var(--note-inset) - var(--note-gutter)) var(--note-inset);
   padding-block: 1.5rem;
 }
 .cm-note-task-box {

@@ -94,7 +94,7 @@ try {
     await page.setViewportSize({ width, height: 600 });
     const { left, right, ai } = await layout();
     assert.ok(Math.abs(left - right) < 1, `Uneven at ${width}px: ${left} / ${right}`);
-    assert.ok(left >= 28 && left <= 40, `Inset out of range: ${left}`);
+    assert.ok(left >= 30 && left <= 44, `Inset out of range: ${left}`);
     assert.equal(ai, false);
   }
   const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });
