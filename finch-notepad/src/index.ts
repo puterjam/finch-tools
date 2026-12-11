@@ -239,13 +239,13 @@ export function activate(ctx: finch.MiniToolContext): void {
     description: `Read or create quick notes for the user. Notes are shared across all Sessions.
 action:
   list — list notes by last update, with their IDs and creators
-  read — read a note by ID, or the most recently updated note if omitted
+  read — read a note by ID; omit id = the most recently updated note
   create — save Markdown as a new AI-created note without switching the user's editor`,
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['list', 'read', 'create'] },
-        id: { type: 'string', description: 'Note ID for read; omit to read the latest' },
+        id: { type: 'string', description: 'Note ID for read. Omit id = read the most recently updated note.' },
         content: { type: 'string', description: 'Markdown to save; required for create' },
       },
       required: ['action'],

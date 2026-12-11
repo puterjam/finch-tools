@@ -56,6 +56,10 @@ try {
   const read = await execute({ action: 'read', id: first.id });
   assert.match(read.content[0].text, /Saved on close/);
   assert.match((await execute({ action: 'list' })).content[0].text, /Assistant memo · ai/);
+  // Omitting the id must read the most recently updated note.
+  const listed = (await execute({ action: 'list' })).content[0].text;
+  const newestId = /\[([a-z0-9-]+)\]/.exec(listed)[1];
+  assert.match((await execute({ action: 'read' })).content[0].text, new RegExp(`^id: ${newestId}$`, 'm'));
   assert.equal((await execute({ action: 'read', id: '../notes' })).isError, true);
   const fresh = panel('another-session');
   await fresh.send('ready');
