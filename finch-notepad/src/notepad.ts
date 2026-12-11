@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -30,6 +30,7 @@ const retry = byId<HTMLButtonElement>('retry');
 const popup = byId<HTMLButtonElement>('quotePopup');
 const quoteLabel = byId('quoteLabel');
 const favButton = byId<HTMLButtonElement>('btnFav');
+const findButton = byId<HTMLButtonElement>('btnFind');
 const favMenu = byId('favMenu');
 const tip = byId('tip');
 
@@ -117,6 +118,7 @@ function updateLabels(): void {
   document.title = t('app');
   label(listButton, 'list'); label(newButton, 'new'); label(drawerClose, 'close');
   label(favButton, 'favList');
+  label(findButton, 'find');
   aria(editorRoot, 'editor');
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
   aria(popup, quoteKey);
@@ -162,6 +164,7 @@ function setSwitching(value: boolean): void {
   newButton.disabled = value || !api;
   listButton.disabled = value || !api;
   favButton.disabled = value || !api;
+  findButton.disabled = value || !api || !editor;
   drawerList.inert = value;
 }
 function request(type: 'ready' | 'newNote' | 'openNote' | 'resume', id?: string): void {
@@ -210,6 +213,9 @@ function bind(note: Note, resume: boolean): void {
   } else {
     editor?.setValue(note.markdown);
   }
+  // `setSwitching(false)` above ran before the first editor existed, so the
+  // find button's "no editor yet" state is settled here.
+  findButton.disabled = !api || !editor;
   closeDrawer(false);
   if (!resume || changed) editor?.focus();
   // Re-opening a single panel brings the page back without a title change,
@@ -603,6 +609,7 @@ newButton.addEventListener('click', () => {
 });
 listButton.addEventListener('click', openDrawer);
 favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
+findButton.addEventListener('click', () => editor?.toggleFind());
 drawerClose.addEventListener('click', () => closeDrawer(true));
 backdrop.addEventListener('click', () => closeDrawer(true));
 retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
@@ -647,8 +654,22 @@ document.addEventListener('focusin', (event) => {
 });
 document.addEventListener('focusout', hideTip);
 window.addEventListener('scroll', hideTip, true);
+// Find & replace. CodeMirror's own keymap covers Mod-F (and Mod-Alt-F for the
+// replacement field) while focus is inside the editor or its search panel; this
+// fallback covers the rest of the page — the toolbar, the drawer, a disabled
+// editor — where the shortcut would otherwise be a no-op.
+document.addEventListener('keydown', (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.shiftKey) return;
+  if (event.key.toLowerCase() !== 'f' || !editor) return;
+  if (editorRoot.contains(event.target as Node)) return;
+  event.preventDefault();
+  editor.toggleFind(event.altKey);
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  // CodeMirror has already handled it inside the editor (search panel, table
+  // menu, completion list); the page must not also close what is behind it.
+  if (e.defaultPrevented) return;
   if (!popup.classList.contains('hidden')) { closePopup(); editor?.focus(); }
   else if (!favMenu.hidden) closeFavMenu(true);
   else if (drawerList.querySelector('.note-row.confirming')) {
@@ -659,6 +680,7 @@ document.addEventListener('keydown', (e) => {
     row?.focus();
   }
   else if (!drawer.inert) closeDrawer(true);
+  else if (editor?.findOpen()) editor.toggleFind();
 });
 updateLabels();
 syncToolbarHeight();

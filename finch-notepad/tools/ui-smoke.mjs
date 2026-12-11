@@ -169,7 +169,7 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
 // No title in the page: the toolbar is actions on the left, status on the right.
 assert.equal(await page.locator('#noteTitle').count(), 0);
 assert.deepEqual(await page.locator('#toolbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
-  ['btnList', 'tool-sep', 'btnNew', 'btnFav', 'spacer', 'retry', 'saveStatus']);
+  ['btnList', 'tool-sep', 'btnNew', 'btnFav', 'btnFind', 'spacer', 'retry', 'saveStatus']);
 // Hovering shows our own tooltip under the control, never the native bubble.
 await page.locator('#btnNew').hover();
 await page.waitForTimeout(120);
@@ -178,6 +178,60 @@ assert.equal(await page.locator('#tip').textContent(), 'New note');
 const tipBox = await page.locator('#tip').boundingBox();
 const newBox = await page.locator('#btnNew').boundingBox();
 assert.ok(tipBox.y >= newBox.y + newBox.height, 'The tooltip sits below the button');
+// Find & replace rides on CodeMirror's own panel (same one the writing editor
+// uses), so the localized labels, match highlighting and replace-all all come
+// from the editor instead of a second home-grown dialog.
+await page.locator('#btnFind').click();
+const searchField = page.locator('.cm-panel.cm-search input[name=search]');
+await searchField.waitFor();
+assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'search',
+  'The panel opens with the search field focused');
+assert.equal(await page.locator('.cm-panel.cm-search h3, .cm-panel.cm-search .cm-search-title').count(), 0);
+assert.match(await page.locator('.cm-panel.cm-search').textContent(), /全部替换/, 'Labels are localized');
+assert.equal(await page.locator('.cm-panels.cm-panels-bottom').evaluate((el) => getComputedStyle(el).borderTopWidth),
+  '1px', 'The bottom-docked panel has its separator on the top edge');
+// The panel commits on `keyup`/`change` (not `input`), so type like a person.
+// (The open note at this point is the fresh "# 未命名笔记" page.)
+await searchField.click();
+await page.keyboard.type('未命名');
+await page.waitForFunction(() => document.querySelectorAll('.cm-line .cm-searchMatch').length > 0);
+// Our accent wash, not the library's yellow/cyan defaults (its theme rules win
+// unless the override is written with a leading `&`).
+assert.match(await page.locator('.cm-searchMatch').first().evaluate((el) => getComputedStyle(el).backgroundColor),
+  /0\.26/, 'Matches are painted in the accent wash');
+await page.locator('.cm-panel.cm-search input[name=replace]').click();
+await page.keyboard.type('待整理');
+await page.getByRole('button', { name: '全部替换' }).click();
+assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown),
+  /^# 待整理/, 'Replace-all edits the note and saves it');
+// The toolbar entry is a toggle, and Escape closes the panel from anywhere.
+await page.locator('#btnFind').click();
+assert.equal(await page.locator('.cm-panel.cm-search').count(), 0, 'A second click closes the panel');
+await page.locator('#btnNew').focus();
+await page.keyboard.press('ControlOrMeta+f');
+await page.locator('.cm-panel.cm-search').waitFor();
+await page.keyboard.press('Escape');
+assert.equal(await page.locator('.cm-panel.cm-search').count(), 0, 'Esc closes it');
+// Replace-all is one undo step, exactly like typing over the text. The drawer
+// is open and covers the editor, so focus it instead of clicking through it.
+await page.locator('.cm-content').focus();
+await page.keyboard.press('ControlOrMeta+z');
+assert.match(await page.locator('.cm-content').textContent(), /未命名笔记/, 'Undo restores the replaced text');
+// A narrow panel must not strand a control on a line of its own: the replace
+// buttons stay with their field and the option checkboxes follow them.
+await page.setViewportSize({ width: 300, height: 600 });
+await page.locator('#btnFind').click();
+await page.locator('.cm-panel.cm-search input[name=search]').waitFor();
+const findRows = await page.evaluate(() => {
+  const panel = document.querySelector('.cm-panel.cm-search');
+  const top = (selector) => Math.round(panel.querySelector(selector).getBoundingClientRect().top);
+  return { field: top('input[name=replace]'), all: top('button[name=replaceAll]'), option: top('label') };
+});
+assert.ok(Math.abs(findRows.field - findRows.all) <= 2, 'Replace-all shares the replacement field row');
+assert.ok(findRows.option > findRows.all + 6, 'Options come after the replace row');
+await page.locator('#btnFind').click();
+await page.setViewportSize({ width: 380, height: 600 });
+await page.locator('.cm-content').focus();
 await page.locator('#btnFav').click();
 await page.waitForTimeout(120);
 assert.equal(await page.locator('#tip').isVisible(), false, 'Opening the menu dismisses the tooltip');

@@ -22,7 +22,7 @@ import {
 } from 'codemirror-markdown-tables';
 import { Compartment, EditorState, RangeSet, RangeSetBuilder, StateEffect, StateField, Transaction, type Extension, type Text } from '@codemirror/state';
 import { indentLess, indentMore, indentWithTab, defaultKeymap, historyKeymap, history } from '@codemirror/commands';
-import { searchKeymap } from '@codemirror/search';
+import { closeSearchPanel, openSearchPanel, SearchQuery, searchKeymap, setSearchQuery } from '@codemirror/search';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type Completion, type CompletionContext } from '@codemirror/autocomplete';
 import { lintKeymap } from '@codemirror/lint';
 import {
@@ -79,6 +79,11 @@ interface MarkdownEditorHandle {
   setComfortWriting(on: boolean): void;
   setFocusMode(on: boolean): void;
   setAiWorkingLines(fromLine: number, toLine: number): void;
+  /** Open CodeMirror's find/replace panel, or close it when it is already
+   *  open (the toolbar button is a toggle). `replace` also focuses the
+   *  replacement field, which is what Mod-Alt-F does. */
+  toggleFind(replace?: boolean): void;
+  findOpen(): boolean;
   scrollDOM: HTMLElement;
   /**
    * Document-y of the bottom edge of the given 1-based line, or null when the
@@ -1078,22 +1083,47 @@ const finchTheme = EditorView.theme({
     backgroundColor: 'var(--card)',
     borderTop: 'none',
   },
+  // The search panel is docked at the bottom of the editor (search() defaults
+  // to that side), so its separator belongs on the top edge — the panel's own
+  // `borderBottom` is off-screen and the downward shadow reads as a seam.
+  '.cm-panels.cm-panels-bottom': {
+    borderTop: '1px solid var(--border)',
+    boxShadow: '0 -2px 10px rgba(0,0,0,.14)',
+  },
   // Search / replace panel (Cmd/Ctrl-F, Cmd-Option-F). The default chrome
   // keeps browser-styled inputs/buttons and a bare `×` close, so restyle
   // the whole thing to match the editor: card background, bordered inputs
-  // with accent focus, and quiet buttons. The panel is inline-flow (the
-  // `<br>` between rows is load-bearing), so children stay inline-block.
+  // with accent focus, and quiet buttons. The library lays the panel out as
+  // inline flow with a `<br>` between the find and replace rows; a notepad
+  // panel is narrow, and inline flow strands controls ("全部替换" alone on its
+  // own line), so the rows become a wrapping flex container and that `<br>` is
+  // turned into a flex line break instead.
   '.cm-panel.cm-search': {
-    padding: '6px 30px 7px 8px',
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: '5px',
+    rowGap: '5px',
+    padding: '7px 30px 8px 8px',
     fontSize: '12px',
     color: 'var(--text)',
     backgroundColor: 'var(--card)',
     borderBottom: '1px solid var(--border)',
     boxShadow: '0 2px 10px rgba(0,0,0,.14)',
   },
+  // The library separates the two rows with a `<br>`; in a wrapping flex
+  // container that break is unreliable, so the row order is set explicitly
+  // below instead (find, then replace, then the option checkboxes).
+  '.cm-panel.cm-search br': { display: 'none' },
+  '.cm-panel.cm-search input[name=replace]': { order: '5' },
+  '.cm-panel.cm-search button[name=replace]': { order: '6' },
+  '.cm-panel.cm-search button[name=replaceAll]': { order: '7' },
   '.cm-panel.cm-search .cm-textfield': {
-    width: '140px',
-    marginRight: '6px',
+    flex: '1 1 96px',
+    minWidth: '72px',
+    maxWidth: '180px',
+    width: 'auto',
+    marginRight: '0',
     padding: '3px 7px',
     border: '1px solid var(--border)',
     borderRadius: '6px',
@@ -1112,8 +1142,9 @@ const finchTheme = EditorView.theme({
     color: 'color-mix(in srgb, var(--muted) 65%, transparent)',
   },
   '.cm-panel.cm-search .cm-button': {
-    marginRight: '4px',
-    padding: '3px 9px',
+    flex: '0 0 auto',
+    marginRight: '0',
+    padding: '3px 7px',
     border: '1px solid var(--border)',
     borderRadius: '6px',
     // The base theme styles .cm-button with a light/dark gradient via
@@ -1123,7 +1154,7 @@ const finchTheme = EditorView.theme({
     backgroundImage: 'none',
     backgroundColor: 'color-mix(in srgb, var(--text) 4%, transparent)',
     color: 'var(--text)',
-    fontSize: '12px',
+    fontSize: '11.5px',
     fontWeight: '500',
     cursor: 'pointer',
     transition: 'background-color .12s ease, border-color .12s ease',
@@ -1142,7 +1173,12 @@ const finchTheme = EditorView.theme({
     display: 'inline-flex',
     alignItems: 'center',
     gap: '4px',
-    marginRight: '10px',
+    flex: '0 0 auto',
+    marginRight: '0',
+    // Options last: they belong to the query, and leaving them at the end of
+    // the flow keeps find / replace / options on their own rows when the
+    // panel is narrow.
+    order: '8',
     color: 'var(--muted)',
     fontSize: '11.5px',
     whiteSpace: 'nowrap',
@@ -1177,12 +1213,15 @@ const finchTheme = EditorView.theme({
   },
   // Match highlighting: unselected matches get a quiet accent wash, the
   // currently-selected match (Enter/Shift-Enter cycling) stands out.
-  '.cm-editor .cm-content .cm-searchMatch': {
+  // `&` is load-bearing: a theme rule starting with `.cm-editor` gets the
+  // theme class prefixed and then looks for a *nested* editor, so the
+  // library's yellow/cyan defaults would win instead.
+  '& .cm-content .cm-searchMatch': {
     backgroundColor: 'color-mix(in srgb, var(--accent) 26%, transparent)',
     outline: '1px solid color-mix(in srgb, var(--accent) 38%, transparent)',
     borderRadius: '2px',
   },
-  '.cm-editor .cm-content .cm-searchMatch.cm-searchMatch-selected': {
+  '& .cm-content .cm-searchMatch.cm-searchMatch-selected': {
     backgroundColor: 'color-mix(in srgb, var(--accent) 48%, transparent)',
     outline: '1px solid var(--accent)',
   },
@@ -3301,6 +3340,30 @@ const searchPhrases = {
   'on line': '位于第',
 };
 
+// `@codemirror/search`'s panel commits its query on `keyup`/`change` only. An
+// IME commit (Chinese, Japanese) reaches the field as `input`/`compositionend`
+// with no keyup, so neither the search nor the replacement text would apply
+// until the user pressed Enter or blurred the field — typing 中文 found nothing.
+// Mirror the panel's own commit on `input`, and put the caret back where it
+// was: the panel answers the state change by reassigning every field's `value`,
+// which drops the caret to the end of the string.
+function commitSearchInput(view: EditorView, field: HTMLInputElement): void {
+  const panel = field.closest<HTMLElement>('.cm-panel.cm-search');
+  if (!panel) return;
+  const read = (name: string) => panel.querySelector<HTMLInputElement>(`input[name=${name}]`);
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? start;
+  const query = new SearchQuery({
+    search: read('search')?.value ?? '',
+    caseSensitive: !!read('case')?.checked,
+    regexp: !!read('re')?.checked,
+    wholeWord: !!read('word')?.checked,
+    replace: read('replace')?.value ?? '',
+  });
+  view.dispatch({ effects: setSearchQuery.of(query) });
+  if (document.activeElement === field) field.setSelectionRange(start, end);
+}
+
 // Slash blocks are deliberately a small Markdown-only menu, not a generic
 // command palette: it only appears after `/` on an otherwise blank line.
 // `detail` renders as the quiet right-hand delimiter in CodeMirror's native
@@ -3867,6 +3930,14 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
   const disposeTableWidgetKeeper = installTableWidgetKeeper(view);
   const onAiWorkingCancel = () => options.onAiWorkingCancel?.();
   view.dom.addEventListener('finch:aiWorkingCancel', onAiWorkingCancel);
+  // IME-committed search text (see commitSearchInput): the panel itself only
+  // listens for keyup/change, which never fires for Chinese or Japanese input.
+  const onSearchFieldInput = (event: Event) => {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.classList.contains('cm-textfield')) commitSearchInput(view, target);
+  };
+  view.dom.addEventListener('input', onSearchFieldInput, true);
+  view.dom.addEventListener('compositionend', onSearchFieldInput, true);
 
   // See applyFocusPadding above: keeps the focus-mode padding in sync with
   // the panel's actual size (split-view resize, DPI change…).
@@ -4038,12 +4109,34 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
       const active = fromLine > 0 && toLine >= fromLine;
       view.dispatch({ effects: setAiWorkingLines.of(active ? { fromLine, toLine } : null) });
     },
+    // One entry point for the toolbar button and the page-level shortcut, so
+    // both land on CodeMirror's own panel (localized + themed above) instead
+    // of two different find UIs.
+    toggleFind(replace) {
+      const open = !!view.dom.querySelector('.cm-panel.cm-search');
+      if (open) {
+        closeSearchPanel(view);
+        view.focus();
+        return;
+      }
+      openSearchPanel(view);
+      // openSearchPanel creates the panel inside its own dispatch, so the
+      // fields are queryable as soon as it returns.
+      if (replace) {
+        const field = view.dom.querySelector<HTMLInputElement>('.cm-panel.cm-search input[name=replace]');
+        field?.focus();
+        field?.select();
+      }
+    },
+    findOpen: () => !!view.dom.querySelector('.cm-panel.cm-search'),
     scrollDOM: view.scrollDOM,
     lineBottom(line) {
       return lineEdge(line);
     },
     destroy() {
       view.dom.removeEventListener('finch:aiWorkingCancel', onAiWorkingCancel);
+      view.dom.removeEventListener('input', onSearchFieldInput, true);
+      view.dom.removeEventListener('compositionend', onSearchFieldInput, true);
       if (centerLineRaf) { cancelAnimationFrame(centerLineRaf); centerLineRaf = 0; }
       if (focusResizeObserver) { focusResizeObserver.disconnect(); focusResizeObserver = null; }
       if (mouseCenterDelayTimer) { clearTimeout(mouseCenterDelayTimer); mouseCenterDelayTimer = 0; }
