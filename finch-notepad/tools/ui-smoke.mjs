@@ -360,6 +360,23 @@ assert.equal(panelTitles.at(-1), '未命名笔记', 'A new blank note renames th
   assert.equal(await favMenu.isVisible(), true);
   assert.equal(await favMenu.locator('.fav-item').count(), 1);
   assert.match(await favMenu.locator('.fav-item-title').first().textContent(), /Selected words here/);
+  // Each favorite carries its time on the right; the title yields width to it.
+  assert.match(await favMenu.locator('.fav-item-time').first().textContent(), /^\d{2}:\d{2}$/);
+  const favLayout = await favMenu.locator('.fav-item').first().evaluate((item) => {
+    const title = item.querySelector('.fav-item-title').getBoundingClientRect();
+    const time = item.querySelector('.fav-item-time').getBoundingClientRect();
+    const box = item.getBoundingClientRect();
+    const style = getComputedStyle(item);
+    return {
+      gap: Math.round(time.left - title.right),
+      rightInset: Math.round(box.right - time.right),
+      paddingRight: parseFloat(style.paddingRight),
+      ellipsis: getComputedStyle(item.querySelector('.fav-item-title')).textOverflow,
+    };
+  });
+  assert.ok(favLayout.gap >= 4, `The time keeps a gap from the title (${favLayout.gap}px)`);
+  assert.equal(favLayout.ellipsis, 'ellipsis', 'A long title truncates instead of pushing the time out');
+  assert.equal(favLayout.rightInset, Math.round(favLayout.paddingRight), 'The time sits on the row padding');
   await page.keyboard.press('Escape');
   assert.equal(await favMenu.isVisible(), false);
   assert.equal(await page.locator('#btnFav').getAttribute('aria-expanded'), 'false');

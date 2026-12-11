@@ -392,7 +392,14 @@ function renderFavMenu(): void {
     const text = document.createElement('span');
     text.className = 'fav-item-title';
     text.textContent = note.title || t('untitled');
-    item.append(bookmark, text);
+    // Same friendly time as the list row, pushed to the right edge; the title
+    // gives up its width first (ellipsis) so a long name never shoves it out.
+    const time = document.createElement('time');
+    time.className = 'fav-item-time';
+    time.dateTime = new Date(note.updatedAt).toISOString();
+    time.textContent = timeLabel(note.updatedAt);
+    time.title = fullStamp(note.updatedAt);
+    item.append(bookmark, text, time);
     item.addEventListener('click', () => {
       closeFavMenu();
       if (note.id === current?.id) { closeDrawer(true); return; }
