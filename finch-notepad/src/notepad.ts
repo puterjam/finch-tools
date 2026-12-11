@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteFailed: '删除失败，可重试', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', deleteFailed: 'Could not delete — try again', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -40,6 +40,8 @@ let selectionFrame = 0;
 let imageId = 0;
 const images = new Map<number, (url?: string) => void>();
 let uploads = 0;
+let deletingId: string | undefined;
+let deleteTimer = 0;
 let statusKey: keyof typeof copy.en = 'loading';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -239,7 +241,17 @@ async function deleteNote(note: Meta): Promise<void> {
     }
   } catch { confirmed = false; }
   if (!confirmed) return;
+  // A stale extension backend (installed but never reloaded) simply drops the
+  // message, which used to look like a dead button. Watch for the list change
+  // and say so instead of staying silent.
+  deletingId = note.id;
   api.postMessage({ type: 'deleteNote', id: note.id });
+  clearTimeout(deleteTimer);
+  deleteTimer = window.setTimeout(() => {
+    if (deletingId !== note.id) return;
+    deletingId = undefined;
+    report('deleteFailed');
+  }, 1500);
 }
 
 function openDrawer(): void {
@@ -345,8 +357,26 @@ if (api) {
         editor?.setFontSize(hostFontSize());
         break;
       case 'resume': request('resume'); break;
-      case 'note': notes = m.notes as Meta[]; bind(m.note as Note, m.resume === true); if (m.fresh === true) editor?.focusEnd(); break;
-      case 'notesChanged': notes = m.notes as Meta[]; renderList(); break;
+      case 'note':
+        notes = m.notes as Meta[];
+        bind(m.note as Note, m.resume === true);
+        if (m.fresh === true) editor?.focusEnd();
+        if (deletingId && !notes.some((meta) => meta.id === deletingId)) {
+          deletingId = undefined;
+          clearTimeout(deleteTimer);
+          report('saved');
+        }
+        break;
+      case 'notesChanged': {
+        notes = m.notes as Meta[];
+        if (deletingId && !notes.some((meta) => meta.id === deletingId)) {
+          deletingId = undefined;
+          clearTimeout(deleteTimer);
+          report('saved');
+        }
+        renderList();
+        break;
+      }
       case 'saved':
         if (current && m.id === current.id && m.sequence === sequence) {
           current = { ...current, ...(m.note as Meta) }; dirty = false; failed = false;
