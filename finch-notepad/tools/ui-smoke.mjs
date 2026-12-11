@@ -138,6 +138,10 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.match(await firstRow.locator('.note-row-time').getAttribute('datetime'), /T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(await firstRow.locator('.note-row-time').evaluate((el) => getComputedStyle(el).fontSize), '10.5px');
   assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontSize), '12px');
+  // Same rendering as the app shell: regular weight and antialiased smoothing,
+  // otherwise Chinese reads a step bolder than the conversation next to it.
+  assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '400');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).webkitFontSmoothing), 'antialiased');
   // Hovering a row swaps the timestamp for the delete action, in place.
   const secondRow = page.locator('.note-row').nth(1);
   await secondRow.hover();

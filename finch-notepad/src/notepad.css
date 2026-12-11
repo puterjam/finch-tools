@@ -45,7 +45,14 @@ html, body { height: 100%; margin: 0; }
 body {
   background: var(--np-bg);
   color: var(--np-text);
-  font: 13px/1.5 var(--finch-font-body, -apple-system, "PingFang SC", "Segoe UI", sans-serif);
+  /* Same stack as the app shell (Outfit for Latin, the system face for CJK),
+     and the same smoothing: without `antialiased` macOS renders our text a
+     full step heavier than the conversation sitting next to it. */
+  font: 13px/1.5 var(--finch-font-body, "Outfit", -apple-system, "Segoe UI", system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
   overflow: hidden;
 }
 
@@ -188,6 +195,7 @@ button:focus-visible,
   padding: 12px 14px;
   border-bottom: 1px solid var(--np-border);
 }
+.drawer > header strong { font-weight: 600; }
 .drawer-close {
   border: 0;
   background: transparent;
@@ -222,7 +230,7 @@ button:focus-visible,
   cursor: pointer;
 }
 .drawer-tab:hover { background: var(--np-hover); color: var(--np-text); }
-.drawer-tab[aria-selected='true'] { background: var(--np-bg-elevated); color: var(--np-text); font-weight: 600; }
+.drawer-tab[aria-selected='true'] { background: var(--np-bg-elevated); color: var(--np-text); font-weight: 500; }
 .drawer-empty { margin: 12px 8px; color: var(--np-text-3); font-size: 12px; }
 .drawer-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
 .note-row {
@@ -249,7 +257,9 @@ button:focus-visible,
 .note-row-title {
   display: block;
   font-size: 12px;
-  font-weight: 500;
+  /* Regular weight, like the app's own lists: 500 on top of the 70% tint read
+     as a bolder Chinese than the shell next to it. */
+  font-weight: 400;
   color: color-mix(in srgb, var(--np-text) 70%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
