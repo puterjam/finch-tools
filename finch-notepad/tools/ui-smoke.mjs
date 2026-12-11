@@ -156,8 +156,10 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   // otherwise Chinese reads a step bolder than the conversation next to it.
   assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '500');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).webkitFontSmoothing), 'antialiased');
-// The toolbar title and the save status are the same font-medium as the panel.
-assert.equal(await page.locator('#noteTitle').evaluate((el) => getComputedStyle(el).fontWeight), '500');
+// No title in the page: the toolbar is actions on the left, status on the right.
+assert.equal(await page.locator('#noteTitle').count(), 0);
+assert.deepEqual(await page.locator('#toolbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
+  ['btnList', 'btnNew', 'btnFav', 'spacer', 'retry', 'saveStatus']);
 assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle(el).fontWeight), '500');
 // The editor's prose is the bundled Inter: the woff2 is served from the
 // package and the text actually renders in it (CJK keeps the system fallback).

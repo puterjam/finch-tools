@@ -20,7 +20,6 @@ const editorRoot = byId('editor');
 const toolbar = byId('toolbar');
 const listButton = byId<HTMLButtonElement>('btnList');
 const newButton = byId<HTMLButtonElement>('btnNew');
-const title = byId('noteTitle');
 const status = byId('saveStatus');
 const drawer = byId('drawer');
 const backdrop = byId('drawerBackdrop');
@@ -115,17 +114,13 @@ function updateLabels(): void {
   drawer.setAttribute('aria-label', t('list'));
   retry.textContent = t('retry');
   status.textContent = t(statusKey);
-  updateTitle(); renderList();
+  syncPanelTitle(); renderList();
 }
 let panelTitle = '';
-function updateTitle(): void {
+// The page shows no title of its own: the Panel tab carries the note's name, so
+// the toolbar stays a row of actions with only the save status on the right.
+function syncPanelTitle(): void {
   const text = current ? current.title || t('untitled') : t('app');
-  title.textContent = text;
-  title.title = text;
-  // The Panel tab carries this note's name, so two notes open side by side are
-  // told apart without clicking into them. Only fire when it actually changed —
-  // and never before a note is bound, so the host's own label is not replaced
-  // with a translated app name for a moment.
   if (!current || text === panelTitle) return;
   panelTitle = text;
   void api?.panel?.setTitle(text).catch(() => {});
@@ -184,7 +179,7 @@ function bind(note: Note, resume: boolean): void {
   }
   closeDrawer(false);
   if (!resume || changed) editor?.focus();
-  updateTitle(); renderList(); report('saved');
+  syncPanelTitle(); renderList(); report('saved');
 }
 
 type Filter = 'all' | 'user' | 'ai';
@@ -524,13 +519,13 @@ if (api) {
       case 'saved':
         if (current && m.id === current.id && m.sequence === sequence) {
           current = { ...current, ...(m.note as Meta) }; dirty = false; failed = false;
-          updateTitle(); report('saved');
+          syncPanelTitle(); report('saved');
         }
         break;
       case 'noteUpdated': {
         const note = m.note as Note;
         if (current?.id === note.id && current.updatedAt < note.updatedAt && !dirty && !switching) {
-          current = note; editor?.setValue(note.markdown); closePopup(); updateTitle();
+          current = note; editor?.setValue(note.markdown); closePopup(); syncPanelTitle();
         }
         break;
       }
