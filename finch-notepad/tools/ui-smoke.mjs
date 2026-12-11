@@ -73,7 +73,8 @@ try {
         async fillText(text, options) { log.push({ type: 'draft', text, options }); },
         async addContexts(contexts, options) { log.push({ type: 'contexts', contexts, options }); },
       },
-      ui: { async confirm() { log.push({ type: 'confirm' }); return { confirmed: true }; } },
+      ui: { async confirm() { log.push({ type: 'confirm' }); return { confirmed: true }; },
+        async toast(options) { log.push({ type: 'toast', ...options }); return { action: 'dismissed' }; } },
       panel: { async setTitle(title) { log.push({ type: 'panelTitle', title }); }, async setIcon() {} },
       navigation: { async openChat({ text }) { log.push({ type: 'chat', text }); } },
     };
@@ -308,6 +309,11 @@ assert.equal(panelTitles.at(-1), '未命名笔记', 'A new blank note renames th
   await reveal.click();
   assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'reveal')), true, 'The row asks the backend to reveal the file');
   assert.equal(await page.locator('.cm-content').count(), 1, 'Revealing does not disturb the editor');
+  // An old backend that never answers must not look like a dead click: after
+  // 1.5s the page says so in a toast.
+  await page.waitForTimeout(1700);
+  assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'toast' && /重新加载|reload/i.test(`${m.title} ${m.description}`))), true,
+    'A silent reveal is reported as a stale backend');
   const rowsBefore = await page.locator('.note-row').count();
   // The first click only turns the trash into a text button: no dialog, no
   // deletion. Leaving the row puts the trash back.

@@ -7,8 +7,8 @@ interface Meta { id: string; file?: string; title: string; source: 'user' | 'ai'
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', revealStale: '没有响应：记事本可能还没重新加载，去工具箱里启用后再试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', revealStale: 'No answer — Notepad may not be reloaded yet. Enable it in Toolcase and try again.', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -54,6 +54,9 @@ let imageId = 0;
 const images = new Map<number, (url?: string) => void>();
 let uploads = 0;
 let deletingId: string | undefined;
+/** The note a "show in folder" click is waiting on, and its give-up timer. */
+let pendingReveal = '';
+let revealTimer = 0;
 /** The last text this page gave to the host (loaded or saved). */
 let sentText = "";
 let deleteTimer = 0;
@@ -345,6 +348,17 @@ function renderList(): void {
       // Not `request()`: revealing a file must not turn the panel title into
       // "opening…" or drop the editor into a switching state.
       api?.postMessage({ type: 'reveal', id: note.id });
+      // A backend that predates this button (still-loaded old version) simply
+      // ignores the message, which would feel like a dead click — so a silent
+      // reveal gets called out instead of nothing happening.
+      clearTimeout(revealTimer);
+      const asked = note.id;
+      revealTimer = window.setTimeout(() => {
+        if (asked !== pendingReveal) return;
+        pendingReveal = '';
+        void api?.ui?.toast({ title: t('revealFailed'), description: t('revealStale'), variant: 'error' }).catch(() => {});
+      }, 1500);
+      pendingReveal = asked;
     });
     // Deleting is confirmed in place, not in a dialog: the trash becomes a text
     // button that actually deletes. Moving the pointer off the row (or Escape)
@@ -638,10 +652,15 @@ if (api) {
       case 'saveError':
         if (current?.id === m.id && m.sequence === sequence) { failed = true; report('error', String(m.message)); }
         break;
+      case 'revealed':
       case 'revealError':
+        // Whichever way it went, the row's click has been answered.
+        if (m.id === pendingReveal) { pendingReveal = ''; clearTimeout(revealTimer); }
         // A failed Finder jump is not a note problem, so it does not hijack the
         // retry pill: say it in a toast and leave the editor alone.
-        void api?.ui.toast({ title: t('revealFailed'), description: String(m.message), variant: 'error' }).catch(() => {});
+        if (m.type === 'revealError') {
+          void api?.ui?.toast({ title: t('revealFailed'), description: String(m.message), variant: 'error' }).catch(() => {});
+        }
         break;
       case 'error':
         setSwitching(false); failed = !current || dirty; report('error', String(m.message));
