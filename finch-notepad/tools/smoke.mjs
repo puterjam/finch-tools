@@ -38,7 +38,10 @@ try {
   await a.send('newNote');
   const second = a.last('note').note;
   assert.notEqual(second.id, first.id);
-  assert.equal(second.markdown, '');
+  // A new note is a titled blank page, and the page is told it is fresh so it
+  // can put the caret below the heading.
+  assert.equal(second.markdown, '# Untitled note\n\n');
+  assert.equal(a.last('note').fresh, true);
   assert.equal(await readFile(first.path, 'utf8'), markdown);
   assert.equal(b.last('noteUpdated').note.markdown, markdown);
   assert.equal(a.last('saved').sequence, 2);

@@ -337,7 +337,7 @@ if (api) {
         editor?.setFontSize(hostFontSize());
         break;
       case 'resume': request('resume'); break;
-      case 'note': notes = m.notes as Meta[]; bind(m.note as Note, m.resume === true); break;
+      case 'note': notes = m.notes as Meta[]; bind(m.note as Note, m.resume === true); if (m.fresh === true) editor?.focusEnd(); break;
       case 'notesChanged': notes = m.notes as Meta[]; renderList(); break;
       case 'saved':
         if (current && m.id === current.id && m.sequence === sequence) {

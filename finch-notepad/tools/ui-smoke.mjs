@@ -38,6 +38,10 @@ try {
         queueMicrotask(() => {
           if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes }); }
           if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes });
+          if (m.type === 'newNote') deliver({
+            type: 'note', notes, fresh: true,
+            note: { ...note, id: 'fresh', title: '未命名笔记', markdown: '# 未命名笔记\n\n' },
+          });
           if (m.type === 'pasteImage') deliver({ type: 'pastedImage', requestId: m.requestId, url: 'data:image/png;base64,' + m.data });
         if (m.type === 'deleteNote') {
           const index = notes.findIndex((n) => n.id === m.id);
@@ -84,6 +88,12 @@ try {
   await page.keyboard.press('Shift+End');
   await page.getByRole('button', { name: 'Quote in a new chat' }).click();
   assert.match(await page.evaluate(() => window.events.find((m) => m.type === 'chat').text), /Selected words here/);
+  // A new note opens as a titled blank page, caret below the heading.
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.locator('.cm-content').getByText('未命名笔记').waitFor();
+  await page.keyboard.type('第一行');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown),
+    /^# 未命名笔记\n\n第一行$/);
   await page.getByRole('button', { name: 'Open note' }).click();
   await page.getByText('My notes', { exact: true }).waitFor();
   await page.getByText('AI-created', { exact: true }).waitFor();

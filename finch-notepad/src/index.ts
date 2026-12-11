@@ -83,6 +83,9 @@ export function activate(ctx: finch.MiniToolContext): void {
   const writeIndex = (index: NoteIndex) => atomicWrite(indexPath, JSON.stringify(index, null, 2));
   const sorted = (index: NoteIndex) => [...index.notes].sort((a, b) => b.updatedAt - a.updatedAt);
   const pathFor = (id: string) => path.join(notesDir, `${id}.md`);
+  // A brand-new note starts as a titled blank page: the heading doubles as the
+  // list title, and the empty line is where the caret lands.
+  const blankNote = () => `# ${ctx.i18n.t('note.untitledHeading') || 'Untitled note'}\n\n`;
   async function readNote(index: NoteIndex, id: unknown): Promise<Note | undefined> {
     if (typeof id !== 'string' || !noteId.test(id)) return;
     const meta = index.notes.find((note) => note.id === id);
@@ -109,7 +112,7 @@ export function activate(ctx: finch.MiniToolContext): void {
       const note = await readNote(index, id);
       if (note) return note;
     }
-    return createNote(index, 'user', '');
+    return createNote(index, 'user', blankNote());
   }
   async function persist(save: PendingSave): Promise<void> {
     const { owner, id, sequence, markdown } = save;
@@ -157,7 +160,7 @@ export function activate(ctx: finch.MiniToolContext): void {
   async function showNote(state: PanelState, type: string, id?: unknown): Promise<void> {
     await flushSaves();
     const index = await readIndex();
-    const note = type === 'newNote' ? await createNote(index, 'user', '')
+    const note = type === 'newNote' ? await createNote(index, 'user', blankNote())
       : type === 'openNote' ? await readNote(index, id) : await openLast(index);
     if (!note) throw new Error('Note not found');
     if (index.lastNoteId !== note.id) {
@@ -166,7 +169,7 @@ export function activate(ctx: finch.MiniToolContext): void {
     }
     state.id = note.id;
     state.ready = true;
-    send(state, { type: 'note', note, notes: sorted(index), resume: type === 'resume' });
+    send(state, { type: 'note', note, notes: sorted(index), resume: type === 'resume', fresh: type === 'newNote' });
   }
   async function deleteNote(state: PanelState, id: unknown): Promise<void> {
     if (typeof id !== 'string' || !noteId.test(id)) throw new Error('Note not found');

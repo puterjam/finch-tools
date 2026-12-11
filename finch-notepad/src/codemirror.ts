@@ -70,6 +70,9 @@ interface MarkdownEditorHandle {
   getSelection(): EditorSelectionInfo | null;
   hasFocus(): boolean;
   focus(): void;
+  /** Focus with the caret at the very end — a new note starts blank below its
+   *  heading, and typing there must not land before the heading text. */
+  focusEnd(): void;
   layout(): void;
   setFontSize(size: number): void;
   setFontFamily(family: string): void;
@@ -4003,6 +4006,10 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
     },
     hasFocus: () => view.hasFocus,
     focus: () => view.focus(),
+    focusEnd() {
+      view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+      view.focus();
+    },
     layout: () => view.requestMeasure(),
     setFontSize(size) {
       layoutFontSizePx = size;
