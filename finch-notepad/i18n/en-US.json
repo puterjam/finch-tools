@@ -1,0 +1,7 @@
+{
+  "tool.empty": "No notes yet.",
+  "tool.untitled": "Untitled",
+  "tool.notFound": "Note not found.",
+  "tool.contentRequired": "Markdown content is required.",
+  "tool.created": "Created AI note \"{title}\" ({id})."
+}

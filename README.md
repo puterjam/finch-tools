@@ -17,6 +17,7 @@ Mini tools that extend [Finch](https://finchwork.app/) with focused, user-facing
 - [`finch-skin-studio`](./finch-skin-studio/) — sets the Home background image and tiling, saves AI-designed or current color schemes as custom skins, and switches between 6 built-in and custom skins from a card gallery Panel.
 - [`finch-yuanbao-search`](./finch-yuanbao-search/) — live web search through Tencent Yuanbao Search, returning ranked results with title, URL, source site, date and snippet so the AI can cite what it looked up.
 - [`finch-markdown-editor`](./finch-markdown-editor/) — edits Markdown with contextual AI revisions and bm.md-powered WeChat Official Account previews.
+- [`finch-notepad`](./finch-notepad/) — a global quick-memo notepad that reopens your last note every time: Markdown editor with image paste and tables, selection-to-composer quoting, and an AI tool that reads or creates notes (AI notes are marked separately in the list).
 - [`finch-shell`](./finch-shell/) — opens a real interactive terminal in Finch with workspace-aware startup, full-screen terminal programs, colors, and resize support.
 - [`finch-cli-bridge`](./finch-cli-bridge/) — pairs the `finch` command-line tool with Finch over a loopback-only, user-approved HTTP bridge, so a terminal can drive Sessions, watch events, and answer permission cards.
 - [`finch-webui`](./finch-webui/) — runs a password-protected local browser UI for creating normal Chat or Space Sessions and viewing their replies as they stream.
@@ -43,6 +44,7 @@ Mini tools that extend [Finch](https://finchwork.app/) with focused, user-facing
 - [`finch-yuanbao-search`](./finch-yuanbao-search/)：用腾讯云元宝搜索做联网检索，返回带标题、链接、来源站点、时间和摘要的排序结果，让 AI 能给出查过的出处。
 - [`finch-skin-studio`](./finch-skin-studio/)：设置首页背景图与平铺方式，把 AI 设计或当前使用的配色保存为自定义皮肤，用卡片画廊面板在 6 套内置与自定义皮肤间切换。
 - [`finch-markdown-editor`](./finch-markdown-editor/)：专注 Markdown 编辑体验，支持上下文 AI 改稿与 bm.md 驱动的公众号预览。
+- [`finch-notepad`](./finch-notepad/)：全局快速记事本，每次打开自动回到上次的记事——Markdown 编辑器支持图片粘贴与表格，框选文字可引用到输入框，AI 也能读取或创建记事（列表里单独标记 AI 记录）。
 - [`finch-shell`](./finch-shell/)：在 Finch 中打开真正的交互式终端，支持工作区目录启动、全屏终端程序、彩色输出与尺寸同步。
 - [`finch-cli-bridge`](./finch-cli-bridge/)：把 `finch` 命令行工具与 Finch 配对——通过一个只监听本机、需要用户点头确认的 HTTP 桥接，让终端能创建/驱动会话、查看事件、应答权限卡。
 - [`finch-webui`](./finch-webui/)：启动受密码保护的本地浏览器界面，用来创建普通 Chat 或 Space 会话，并实时查看流式回复。

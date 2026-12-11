@@ -1,0 +1,272 @@
+import type * as finch from 'finch';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+interface NoteMeta {
+  id: string;
+  title: string;
+  source: 'user' | 'ai';
+  createdAt: number;
+  updatedAt: number;
+}
+interface NoteIndex { notes: NoteMeta[]; lastNoteId?: string }
+interface Note extends NoteMeta { path: string; markdown: string }
+interface PanelState { panel: finch.AppPanel; id?: string; ready: boolean; disposed: boolean }
+interface PendingSave {
+  owner: PanelState;
+  id: string;
+  markdown: string;
+  sequence: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const SAVE_DELAY = 400;
+const MAX_IMAGE = 20 * 1024 * 1024;
+const IMAGE_EXT = new Map([
+  ['image/png', 'png'], ['image/apng', 'png'], ['image/jpeg', 'jpg'], ['image/gif', 'gif'],
+  ['image/webp', 'webp'], ['image/bmp', 'bmp'], ['image/avif', 'avif'],
+]);
+const noteId = /^[a-z0-9-]{1,80}$/;
+const hasCode = (error: unknown, code: string) => (error as NodeJS.ErrnoException | null)?.code === code;
+const detail = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function titleOf(markdown: string): string {
+  const first = markdown.split('\n').find((line) => line.trim());
+  if (!first) return '';
+  if (first.trimStart().startsWith('![')) return first.match(/!\[([^\]]*)\]/)?.[1]?.slice(0, 80) ?? '';
+  return first.trim().replace(/^[-*#>\s`]+/, '').slice(0, 80);
+}
+
+async function atomicWrite(target: string, content: string | Buffer): Promise<void> {
+  const temp = `${target}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, content, { mode: 0o600 });
+    await rename(temp, target);
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+export function activate(ctx: finch.MiniToolContext): void {
+  const notesDir = path.join(ctx.storagePath, 'notes');
+  const assetsDir = path.join(ctx.storagePath, 'assets');
+  const indexPath = path.join(ctx.storagePath, 'notes.json');
+  const panels = new Map<string, PanelState>();
+  const pending = new Map<PanelState, PendingSave>();
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // One store, independent of Session/Space. File + index changes and reads
+  // run in order; a slow or unmounted webview never holds this queue open.
+  function serial<T>(job: () => Promise<T>): Promise<T> {
+    const result = queue.then(job);
+    queue = result.catch(() => {});
+    return result;
+  }
+  function send(state: PanelState, message: object): void {
+    if (!state.disposed) void state.panel.postMessage(message).catch(() => {});
+  }
+  function broadcast(message: object, exclude?: PanelState): void {
+    for (const state of panels.values()) if (state.ready && state !== exclude) send(state, message);
+  }
+  async function readIndex(): Promise<NoteIndex> {
+    let stored: string;
+    try { stored = await readFile(indexPath, 'utf8'); }
+    catch (error) { if (hasCode(error, 'ENOENT')) return { notes: [] }; throw error; }
+    const index = JSON.parse(stored) as NoteIndex;
+    if (!index || !Array.isArray(index.notes)) throw new Error('Invalid note index');
+    return index;
+  }
+  const writeIndex = (index: NoteIndex) => atomicWrite(indexPath, JSON.stringify(index, null, 2));
+  const sorted = (index: NoteIndex) => [...index.notes].sort((a, b) => b.updatedAt - a.updatedAt);
+  const pathFor = (id: string) => path.join(notesDir, `${id}.md`);
+  async function readNote(index: NoteIndex, id: unknown): Promise<Note | undefined> {
+    if (typeof id !== 'string' || !noteId.test(id)) return;
+    const meta = index.notes.find((note) => note.id === id);
+    if (!meta) return;
+    const file = pathFor(id);
+    try { return { ...meta, path: file, markdown: await readFile(file, 'utf8') }; }
+    catch (error) { if (!hasCode(error, 'ENOENT')) throw error; }
+  }
+  async function createNote(index: NoteIndex, source: NoteMeta['source'], markdown: string): Promise<Note> {
+    await mkdir(notesDir, { recursive: true });
+    const id = randomUUID();
+    const now = Date.now();
+    const meta: NoteMeta = { id, source, title: titleOf(markdown), createdAt: now, updatedAt: now };
+    const file = pathFor(id);
+    await atomicWrite(file, markdown);
+    index.notes.unshift(meta);
+    if (source === 'user') index.lastNoteId = id;
+    await writeIndex(index);
+    broadcast({ type: 'notesChanged', notes: sorted(index) });
+    return { ...meta, path: file, markdown };
+  }
+  async function openLast(index: NoteIndex): Promise<Note> {
+    for (const id of new Set([index.lastNoteId, ...sorted(index).map((n) => n.id)])) {
+      const note = await readNote(index, id);
+      if (note) return note;
+    }
+    return createNote(index, 'user', '');
+  }
+  async function persist(save: PendingSave): Promise<void> {
+    const { owner, id, sequence, markdown } = save;
+    try {
+      const index = await readIndex();
+      const meta = index.notes.find((n) => n.id === id);
+      if (!meta) throw new Error('Note not found');
+      await atomicWrite(pathFor(id), markdown);
+      meta.title = titleOf(markdown);
+      meta.updatedAt = Math.max(Date.now(), meta.updatedAt + 1);
+      await writeIndex(index);
+      send(owner, { type: 'saved', id, sequence, note: meta });
+      for (const state of panels.values()) {
+        if (state !== owner && state.id === id) send(state, { type: 'noteUpdated', note: { ...meta, path: pathFor(id), markdown } });
+      }
+      broadcast({ type: 'notesChanged', notes: sorted(index) });
+    } catch (error) {
+      send(owner, { type: 'saveError', id, sequence, message: detail(error) });
+      throw error;
+    }
+  }
+  function takeSave(owner: PanelState): PendingSave | undefined {
+    const save = pending.get(owner);
+    if (save) { clearTimeout(save.timer); pending.delete(owner); }
+    return save;
+  }
+  async function flushSaves(): Promise<void> {
+    for (const owner of pending.keys()) {
+      const save = takeSave(owner);
+      if (save) await persist(save);
+    }
+  }
+  function scheduleSave(owner: PanelState, id: string, markdown: string, sequence: number): void {
+    takeSave(owner);
+    const save: PendingSave = {
+      owner, id, markdown, sequence,
+      timer: setTimeout(() => {
+        if (pending.get(owner) !== save) return;
+        takeSave(owner);
+        void serial(() => persist(save)).catch(() => {});
+      }, SAVE_DELAY),
+    };
+    pending.set(owner, save);
+  }
+  async function showNote(state: PanelState, type: string, id?: unknown): Promise<void> {
+    await flushSaves();
+    const index = await readIndex();
+    const note = type === 'newNote' ? await createNote(index, 'user', '')
+      : type === 'openNote' ? await readNote(index, id) : await openLast(index);
+    if (!note) throw new Error('Note not found');
+    if (index.lastNoteId !== note.id) {
+      index.lastNoteId = note.id;
+      await writeIndex(index);
+    }
+    state.id = note.id;
+    state.ready = true;
+    send(state, { type: 'note', note, notes: sorted(index), resume: type === 'resume' });
+  }
+  async function pasteImage(state: PanelState, message: Record<string, unknown>): Promise<void> {
+    const { requestId, data, mimeType } = message;
+    try {
+      const ext = IMAGE_EXT.get(String(mimeType).toLowerCase());
+      if (!ext || typeof data !== 'string' || !data || data.length > Math.ceil(MAX_IMAGE / 3) * 4) {
+        throw new Error('Unsupported image or image larger than 20 MB.');
+      }
+      const bytes = Buffer.from(data, 'base64');
+      if (!bytes.length || bytes.length > MAX_IMAGE || bytes.toString('base64') !== data) throw new Error('Invalid image data.');
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      await mkdir(assetsDir, { recursive: true });
+      const target = path.join(assetsDir, `${digest}.${ext}`);
+      await atomicWrite(target, bytes);
+      // encodeURIComponent leaves parentheses intact; escape them for Markdown links.
+      const encoded = encodeURIComponent(target).replace(/[()]/g, (c) => c === '(' ? '%28' : '%29');
+      send(state, { type: 'pastedImage', requestId, url: `finch-file://local?path=${encoded}` });
+    } catch (error) {
+      send(state, { type: 'pasteImageError', requestId, message: detail(error) });
+    }
+  }
+
+  ctx.subscriptions.push(ctx.ui.onDidOpenPanel((panel) => {
+    if (panels.has(panel.id)) return;
+    const state: PanelState = { panel, ready: false, disposed: false };
+    panels.set(panel.id, state);
+    const open = (type: string, id?: unknown) => serial(() => showNote(state, type, id)).catch((error: unknown) => {
+      send(state, { type: 'error', message: detail(error), resume: type === 'resume' });
+    });
+    const messages = panel.onDidReceiveMessage((raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const message = raw as Record<string, unknown>;
+      switch (message.type) {
+        case 'ready': case 'newNote': case 'openNote': case 'resume': return open(message.type, message.id);
+        case 'save':
+          if (state.id && message.id === state.id && typeof message.markdown === 'string'
+            && typeof message.sequence === 'number') {
+            scheduleSave(state, state.id, message.markdown, message.sequence);
+          }
+          break;
+        case 'pasteImage': if (state.ready) return pasteImage(state, message); break;
+      }
+    });
+    const visibility = panel.onDidChangeVisibility((visible) => {
+      if (visible && state.ready) send(state, { type: 'resume' });
+    });
+    const disposal = panel.onDidDispose(() => {
+      state.disposed = true;
+      panels.delete(panel.id);
+      messages.dispose();
+      visibility.dispose();
+      disposal.dispose();
+      const save = takeSave(state);
+      if (save) void serial(() => persist(save)).catch(() => {});
+    });
+  }));
+
+  ctx.subscriptions.push(ctx.tools.register({
+    name: 'notepad_note',
+    title: 'Notepad',
+    description: `Read or create quick notes for the user. Notes are shared across all Sessions.
+action:
+  list — list notes by last update, with their IDs and creators
+  read — read a note by ID, or the most recently updated note if omitted
+  create — save Markdown as a new AI-created note without switching the user's editor`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'read', 'create'] },
+        id: { type: 'string', description: 'Note ID for read; omit to read the latest' },
+        content: { type: 'string', description: 'Markdown to save; required for create' },
+      },
+      required: ['action'],
+    },
+    risk: 'low',
+    async execute(input) {
+      const response = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
+      const t = (key: string, fallback: string) => ctx.i18n.t(`tool.${key}`) || fallback;
+      return serial(async () => {
+        await flushSaves();
+        const index = await readIndex();
+        const untitled = t('untitled', 'Untitled');
+        switch (input.action) {
+          case 'list': {
+            const lines = sorted(index).map((n) => `- [${n.id}] ${n.title || untitled} · ${n.source} · ${new Date(n.updatedAt).toISOString()}`);
+            return response(lines.join('\n') || t('empty', 'No notes yet.'));
+          }
+          case 'read': {
+            const id = input.id ?? sorted(index)[0]?.id;
+            if (id === undefined) return response(t('empty', 'No notes yet.'));
+            const note = await readNote(index, id);
+            if (!note) return response(t('notFound', 'Note not found.'), true);
+            return response(`id: ${note.id}\nsource: ${note.source}\n\n${note.markdown}`);
+          }
+          case 'create': {
+            if (typeof input.content !== 'string' || !input.content.trim()) return response(t('contentRequired', 'Markdown content is required.'), true);
+            const note = await createNote(index, 'ai', input.content);
+            return response(t('created', 'Created AI note "{title}" ({id}).').replace('{id}', () => note.id).replace('{title}', () => note.title || untitled));
+          }
+          default: return response('Unknown action.', true);
+        }
+      });
+    },
+  }));
+}

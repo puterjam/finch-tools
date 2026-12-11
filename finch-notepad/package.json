@@ -1,0 +1,99 @@
+{
+  "name": "finch-notepad",
+  "version": "0.1.0",
+  "description": "A fast global notepad for quick memos in Finch — Markdown editor with image paste and tables, shared across all sessions, readable and writable by the AI.",
+  "author": {
+    "name": "PuterJam",
+    "url": "https://github.com/puterjam"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/puterjam/finch-tools.git",
+    "directory": "finch-notepad"
+  },
+  "homepage": "https://github.com/puterjam/finch-tools/tree/main/finch-notepad#readme",
+  "bugs": {
+    "url": "https://github.com/puterjam/finch-tools/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "keywords": [
+    "finch",
+    "finch-minitool",
+    "notepad",
+    "memo",
+    "markdown"
+  ],
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/index.js && esbuild src/codemirror.ts --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=dist/codemirror.js && esbuild src/notepad.ts --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=dist/notepad.js && node -e \"const fs=require('node:fs');fs.copyFileSync('src/notepad.html','dist/notepad.html');fs.copyFileSync('src/notepad.css','dist/notepad.css')\"",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node tools/smoke.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm run smoke && npx @finchtoys/minitools doctor ."
+  },
+  "finch": {
+    "manifestVersion": 1,
+    "minVersion": "1.6.1",
+    "name": "Notepad",
+    "description": "Quick memos in Markdown. Opens your last note instantly, shared across all sessions, and the AI can read or create notes for you.",
+    "systemPrompt": "Use notepad_note when the user wants to jot something down or look up a memo in their shared Notepad.",
+    "main": "dist/index.js",
+    "activationEvents": [
+      "onStartup"
+    ],
+    "miniToolType": "local",
+    "categories": [
+      "productivity"
+    ],
+    "contributes": {
+      "tools": true,
+      "appView": {
+        "icon": "notebook-pen",
+        "description": "A global quick-memo notepad. Reopens your last note every time.",
+        "source": {
+          "type": "local",
+          "path": "dist/notepad.html"
+        }
+      },
+      "appPanel": {
+        "icon": "notebook-pen",
+        "viewType": "notepad.memo",
+        "instanceMode": "single",
+        "showInLauncher": true,
+        "source": {
+          "type": "local",
+          "path": "dist/notepad.html"
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@finchtoys/minitool-api": "^0.3.15",
+    "@types/node": "^26.1.0",
+    "esbuild": "^0.28.1",
+    "typescript": "^6.0.3"
+  },
+  "files": [
+    "dist/",
+    "i18n/",
+    "icon.png",
+    "README.md"
+  ],
+  "dependencies": {
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/legacy-modes": "^6.5.3",
+    "@codemirror/search": "^6.7.1",
+    "@lezer/highlight": "^1.2.3",
+    "codemirror": "^6.0.2",
+    "codemirror-lang-mermaid": "^0.5.0",
+    "codemirror-markdown-tables": "^1.0.1"
+  }
+}

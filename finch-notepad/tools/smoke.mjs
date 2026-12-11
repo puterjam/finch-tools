@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { activate } from '../dist/index.js';
+
+const storagePath = await mkdtemp(join(tmpdir(), 'finch-notepad-test-'));
+let openPanel, execute;
+const disposable = () => ({ dispose() {} });
+activate({
+  storagePath, subscriptions: [], i18n: { t: () => '' },
+  ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); } },
+  tools: { register(tool) { execute = tool.execute; return disposable(); } },
+});
+function panel(id) {
+  let receive, dispose, visible;
+  const events = [];
+  openPanel({ id, postMessage: async (m) => { events.push(structuredClone(m)); },
+    onDidReceiveMessage(fn) { receive = fn; return disposable(); },
+    onDidChangeVisibility(fn) { visible = fn; return disposable(); },
+    onDidDispose(fn) { dispose = fn; return disposable(); },
+  });
+  return { send: (type, data) => receive({ type, ...data }), last: (type) => events.findLast((m) => m.type === type),
+    dispose: () => dispose(), resume: () => visible(true) };
+}
+
+try {
+  const a = panel('app-view'), b = panel('session-panel');
+  await Promise.all([a.send('ready'), b.send('ready')]);
+  const first = a.last('note').note;
+  assert.equal(b.last('note').note.id, first.id);
+  assert.equal(b.last('note').notes.length, 1);
+  a.send('save', { id: first.id, sequence: 1, markdown: '# First' });
+  const markdown = '# First\n\n| A | B |\n| --- | --- |\n| 1 | 2 |';
+  a.send('save', { id: first.id, sequence: 2, markdown });
+  await a.send('newNote');
+  const second = a.last('note').note;
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.markdown, '');
+  assert.equal(await readFile(first.path, 'utf8'), markdown);
+  assert.equal(b.last('noteUpdated').note.markdown, markdown);
+  assert.equal(a.last('saved').sequence, 2);
+  await execute({ action: 'create', content: '# Assistant memo' });
+  assert.equal(a.last('notesChanged').notes[0].source, 'ai');
+  assert.equal(a.last('note').note.id, second.id);
+  b.resume();
+  assert.equal(b.last('resume').type, 'resume');
+  await b.send('resume');
+  assert.equal(b.last('note').note.id, second.id, 'AI create must not replace last-open note');
+  await b.send('openNote', { id: first.id });
+  assert.equal(b.last('note').note.markdown, markdown);
+  b.send('save', { id: first.id, sequence: 1, markdown: '# Saved on close' });
+  b.dispose();
+  const read = await execute({ action: 'read', id: first.id });
+  assert.match(read.content[0].text, /Saved on close/);
+  assert.match((await execute({ action: 'list' })).content[0].text, /Assistant memo · ai/);
+  assert.equal((await execute({ action: 'read', id: '../notes' })).isError, true);
+  const fresh = panel('another-session');
+  await fresh.send('ready');
+  assert.equal(fresh.last('note').note.id, first.id);
+  assert.equal(fresh.last('note').note.markdown, '# Saved on close');
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ikAAAAASUVORK5CYII=';
+  await fresh.send('pasteImage', { requestId: 1, data, mimeType: 'image/png' });
+  await fresh.send('pasteImage', { requestId: 2, data, mimeType: 'image/png' });
+  const url = new URL(fresh.last('pastedImage').url);
+  assert.equal(url.protocol, 'finch-file:');
+  assert.equal((await readFile(url.searchParams.get('path'))).toString('base64'), data);
+  assert.equal((await readdir(join(storagePath, 'assets'))).length, 1);
+  await fresh.send('pasteImage', { requestId: 3, data, mimeType: 'image/svg+xml' });
+  assert.equal(fresh.last('pasteImageError').requestId, 3);
+  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence.');
+} finally {
+  await rm(storagePath, { recursive: true, force: true });
+}

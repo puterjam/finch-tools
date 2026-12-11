@@ -1,0 +1,11 @@
+{
+  "name": "记事本",
+  "description": "快速记录备忘录。自动回到上次打开的记事，跨会话共用，AI 也能读取和创建。",
+  "systemPrompt": "用户想快速记录或查找备忘时，使用全局记事本工具 notepad_note。",
+  "appView": { "description": "全局快速记事本，每次打开自动回到上次的记事。" },
+  "tool.empty": "还没有记事。",
+  "tool.untitled": "无标题",
+  "tool.notFound": "没找到这条记事。",
+  "tool.contentRequired": "创建记事需要提供 Markdown 内容。",
+  "tool.created": "已创建记事「{title}」（id: {id}），列表中会标记为 AI 创建。"
+}

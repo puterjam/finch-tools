@@ -1,0 +1,39 @@
+# Notepad for Finch
+
+A fast, global notepad for quick memos — nothing between you and the words.
+
+- **Opens where you left off.** Every time you open Notepad it goes straight back to the note you were editing. No file picker, no home screen.
+- **Two actions only.** New note, and the notes list. That's the whole interface — plus a full Markdown editor with tables and image paste.
+- **Global, not per-session.** Notes live outside any conversation or Space, so the same memo is there no matter where you open Notepad (sidebar App View or the right-side Panel).
+- **Quote into the chat.** Select text in a note and send it to the Composer as a quote, with an optional comment — handy for asking the AI about something you jotted down.
+- **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (marked as **AI notes** in the list, separate from yours) and read existing ones.
+
+Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fresh chat draft; in the right-side panel it goes into the current draft. Nothing is sent automatically.
+
+## Usage
+
+- Open **Notepad** from the left sidebar (or the Panel launcher) and start typing — saving is automatic.
+- Click the list icon to browse notes, grouped into **My notes** and **AI notes**.
+- Paste an image straight into a note; it's stored locally and referenced from the Markdown.
+- To let the AI use it: "记下来：……" / "Add this to my notes: …" or "Read my latest note".
+
+---
+
+# 记事本（Finch 小程序）
+
+为快速记录而生的全局记事本 —— 打开就能写。
+
+- **每次回到上次的记事。** 打开记事本直接继续上次编辑的内容，没有文件选择器，没有首页。
+- **只有两个操作。** 新建记事、记事列表，就是全部界面 —— 加上一个支持表格和图片粘贴的完整 Markdown 编辑器。
+- **全局打通，不区分会话。** 记事不属于任何会话或空间，无论从哪里打开（侧边栏 App View 或右侧面板）都是同一份。
+- **框选引用到输入框。** 选中文字即可引用到输入框，也可以附上补充说明。从左侧边栏引用会打开新对话草稿，不会自动发送。
+- **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里单独标记为 **AI 记录**），也能读取已有记事。
+
+记事以 Markdown 文件保存在本地。
+
+## 用法
+
+- 从左侧边栏（或面板启动器）打开**记事本**，直接输入 —— 自动保存。
+- 点列表图标浏览记事，按**我的记事**和 **AI 记录**分组。
+- 图片可以直接粘贴进记事，本地保存并在 Markdown 中引用。
+- 让 AI 使用："记下来：……" / "把这段加到记事本"，或"读一下我最近的一条记事"。

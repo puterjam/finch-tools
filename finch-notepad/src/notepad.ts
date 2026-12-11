@@ -1,0 +1,287 @@
+import type { WebviewBridgeApi } from 'finch';
+
+declare global { interface Window { finch?: WebviewBridgeApi } }
+type Editor = ReturnType<typeof window.MarkdownCodeMirror.create>;
+type Selection = NonNullable<ReturnType<Editor['getSelection']>>;
+interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: number }
+interface Note extends Meta { path: string; markdown: string }
+
+const copy = {
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', comment: '补充说明（可留空）', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', comment: 'Add a comment (optional)', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
+};
+let lang: keyof typeof copy = 'zh';
+let locale = 'zh-CN';
+let scope = '';
+const t = (key: keyof typeof copy.en) => copy[lang][key];
+const api = window.finch;
+const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const editorRoot = byId('editor');
+const listButton = byId<HTMLButtonElement>('btnList');
+const newButton = byId<HTMLButtonElement>('btnNew');
+const title = byId('noteTitle');
+const status = byId('saveStatus');
+const drawer = byId('drawer');
+const backdrop = byId('drawerBackdrop');
+const drawerClose = byId<HTMLButtonElement>('drawerClose');
+const drawerList = byId('drawerList');
+const retry = byId<HTMLButtonElement>('retry');
+const popup = byId('quotePopup');
+const comment = byId<HTMLInputElement>('quoteInput');
+const send = byId<HTMLButtonElement>('quoteSend');
+let current: Note | undefined;
+let notes: Meta[] = [];
+let editor: Editor | undefined;
+let switching = false;
+let dirty = false;
+let failed = false;
+let sequence = 0;
+let picker: Selection | undefined;
+let selectionFrame = 0;
+let imageId = 0;
+const images = new Map<number, (url?: string) => void>();
+let uploads = 0;
+let statusKey: keyof typeof copy.en = 'loading';
+
+function report(key: keyof typeof copy.en, detail = ''): void {
+  statusKey = key;
+  status.textContent = t(key);
+  status.title = detail;
+  retry.hidden = !failed;
+}
+function label(element: HTMLElement, key: keyof typeof copy.en): void {
+  element.setAttribute('aria-label', t(key));
+  element.title = t(key);
+}
+function updateLabels(): void {
+  document.documentElement.lang = locale;
+  document.title = t('app');
+  label(listButton, 'list'); label(newButton, 'new'); label(drawerClose, 'close');
+  label(editorRoot, 'editor'); label(send, scope === 'appView' ? 'chat' : 'quote');
+  byId('drawerTitle').textContent = t('list');
+  comment.placeholder = t('comment');
+  comment.setAttribute('aria-label', t('comment'));
+  retry.textContent = t('retry');
+  status.textContent = t(statusKey);
+  updateTitle(); renderList();
+}
+function updateTitle(): void {
+  title.textContent = current ? current.title || t('untitled') : t('app');
+  title.title = title.textContent;
+}
+function setSwitching(value: boolean): void {
+  switching = value;
+  editorRoot.inert = value;
+  newButton.disabled = value || !api;
+  listButton.disabled = value || !api;
+  drawerList.inert = value;
+}
+function request(type: 'ready' | 'newNote' | 'openNote' | 'resume', id?: string): void {
+  if (!api || switching) return;
+  if (uploads) { report('pasting'); return; }
+  if (failed && dirty && editor) save(editor.getValue());
+  closePopup();
+  setSwitching(true);
+  report('loading');
+  api.postMessage({ type, id });
+}
+function save(markdown: string): void {
+  if (!current || !api) return;
+  // Upload markers are temporary editor state, never part of a saved note.
+  markdown = markdown.replace(/!\[Uploading image…\]\(pasting:[a-z0-9]+\)/g, '');
+  dirty = true;
+  failed = false;
+  report('saving');
+  api.postMessage({ type: 'save', id: current.id, sequence: ++sequence, markdown });
+}
+function bind(note: Note, resume: boolean): void {
+  const changed = current?.id !== note.id || !editor;
+  current = note;
+  dirty = false;
+  failed = false;
+  setSwitching(false);
+  if (changed) {
+    editor?.destroy(); // Undo history belongs only to this note.
+    editor = window.MarkdownCodeMirror.create({
+      parent: editorRoot, value: note.markdown, onChange: save, onPasteImage: pasteImage,
+      onOpenImage: (src) => {
+        try {
+          const url = new URL(src);
+          const file = url.searchParams.get('path');
+          const root = note.path.replace(/[\\/]notes[\\/][^\\/]+$/, '');
+          const match = file?.match(/^(.*)[\\/]assets[\\/][a-f0-9]{20,64}\.(?:png|jpg|gif|webp|bmp|avif)$/i);
+          if (url.protocol === 'finch-file:' && url.hostname === 'local' && match?.[1] === root && file) {
+            void api?.appView?.openPreview(file).catch(() => {});
+          }
+        } catch { /* Not a stored clipboard image. */ }
+      },
+    });
+  } else {
+    editor?.setValue(note.markdown);
+  }
+  closeDrawer(false);
+  if (!resume || changed) editor?.focus();
+  updateTitle(); renderList(); report('saved');
+}
+
+function renderList(): void {
+  if (drawer.inert) return;
+  const focusedId = (document.activeElement as HTMLElement | null)?.dataset.noteId;
+  drawerList.replaceChildren();
+  for (const source of ['user', 'ai'] as const) {
+    const group = notes.filter((note) => note.source === source);
+    if (!group.length) continue;
+    const header = document.createElement('h2');
+    header.className = 'drawer-group';
+    header.textContent = t(source === 'ai' ? 'ai' : 'mine');
+    drawerList.append(header);
+    for (const note of group) {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'note-row'; row.dataset.noteId = note.id;
+      if (note.id === current?.id) { row.classList.add('active'); row.setAttribute('aria-current', 'true'); }
+      const name = document.createElement('span');
+      name.className = 'note-row-title'; name.textContent = note.title || t('untitled');
+      const time = document.createElement('time');
+      time.className = 'note-row-time';
+      time.textContent = new Date(note.updatedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+      row.append(name, time);
+      row.addEventListener('click', () => note.id === current?.id ? closeDrawer(true) : request('openNote', note.id));
+      drawerList.append(row);
+      if (focusedId === note.id) row.focus({ preventScroll: true });
+    }
+  }
+}
+function openDrawer(): void {
+  closePopup();
+  drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = false;
+  listButton.setAttribute('aria-expanded', 'true');
+  renderList();
+  (drawerList.querySelector<HTMLButtonElement>('.active, .note-row') ?? drawerClose).focus();
+}
+function closeDrawer(restore: boolean): void {
+  if (drawer.inert) return;
+  drawer.inert = true; drawer.classList.remove('open'); backdrop.hidden = true;
+  listButton.setAttribute('aria-expanded', 'false');
+  if (restore) listButton.focus();
+}
+
+async function pasteImage(file: File): Promise<string> {
+  if (!api) throw new Error('No bridge');
+  uploads++;
+  const requestId = ++imageId;
+  try {
+    if (file.size > 20 * 1024 * 1024) throw new Error('20 MB max');
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    const url = await new Promise<string | undefined>((resolve) => {
+      const timer = setTimeout(() => { images.delete(requestId); resolve(undefined); }, 15000);
+      images.set(requestId, (value) => { clearTimeout(timer); images.delete(requestId); resolve(value); });
+      api.postMessage({ type: 'pasteImage', requestId, data, mimeType: file.type });
+    });
+    if (!url) throw new Error('No image URL');
+    return url;
+  } catch (error) {
+    // CodeMirror removes its temporary marker in the rejection callback.
+    setTimeout(() => report('pasteFailed', String(error)), 0);
+    throw error;
+  } finally { uploads--; }
+}
+
+function offerQuote(): void {
+  cancelAnimationFrame(selectionFrame);
+  selectionFrame = requestAnimationFrame(() => {
+    const selection = editor?.getSelection();
+    if (!selection?.text.trim() || switching || !drawer.inert) { closePopup(); return; }
+    picker = selection;
+    comment.value = '';
+    popup.classList.remove('hidden');
+    const margin = 8;
+    const { offsetWidth: w, offsetHeight: h } = popup;
+    popup.style.left = `${Math.max(margin, Math.min(selection.startRect.left, innerWidth - w - margin))}px`;
+    const above = selection.startRect.top - h - margin;
+    popup.style.top = `${Math.max(margin, Math.min(above >= margin ? above : selection.rect.bottom + margin, innerHeight - h - margin))}px`;
+  });
+}
+function closePopup(): void {
+  cancelAnimationFrame(selectionFrame);
+  popup.classList.add('hidden');
+  picker = undefined;
+}
+async function quote(): Promise<void> {
+  if (!picker || !current || !api || send.disabled) return;
+  const src = current.path.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const body = picker.text.replace(/\[\/quote\]/gi, '[&#47;quote]');
+  const text = `[quote src="${src}"]${body}[/quote]${comment.value.trim() ? `\n${comment.value.trim()}` : ''}`;
+  send.disabled = true;
+  try {
+    if (scope === 'home' || scope === 'session') {
+      if (typeof api.composer?.fillText === 'function') await api.composer.fillText(text, { mode: 'append' });
+      else await api.composer.addContexts([{ type: 'annotation', label: current.title || t('untitled'), promptText: picker.text, note: comment.value.trim() || undefined }]);
+    } else {
+      await api.navigation.openChat({ text });
+    }
+    closePopup();
+  } catch (error) { report('quoteFailed', String(error)); }
+  finally { send.disabled = false; }
+}
+
+if (api) {
+  api.onMessage((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const m = raw as Record<string, unknown>;
+    switch (m.type) {
+      case 'finch:env':
+        locale = String(m.locale || locale);
+        lang = locale.startsWith('zh') ? 'zh' : 'en';
+        scope = String(m.view || '');
+        updateLabels();
+        break;
+      case 'resume': request('resume'); break;
+      case 'note': notes = m.notes as Meta[]; bind(m.note as Note, m.resume === true); break;
+      case 'notesChanged': notes = m.notes as Meta[]; renderList(); break;
+      case 'saved':
+        if (current && m.id === current.id && m.sequence === sequence) {
+          current = { ...current, ...(m.note as Meta) }; dirty = false; failed = false;
+          updateTitle(); report('saved');
+        }
+        break;
+      case 'noteUpdated': {
+        const note = m.note as Note;
+        if (current?.id === note.id && current.updatedAt < note.updatedAt && !dirty && !switching) {
+          current = note; editor?.setValue(note.markdown); closePopup(); updateTitle();
+        }
+        break;
+      }
+      case 'saveError':
+        if (current?.id === m.id && m.sequence === sequence) { failed = true; report('error', String(m.message)); }
+        break;
+      case 'error':
+        setSwitching(false); failed = !current || dirty; report('error', String(m.message));
+        break;
+      case 'pastedImage': case 'pasteImageError': images.get(Number(m.requestId))?.(typeof m.url === 'string' ? m.url : undefined); break;
+    }
+  });
+  request('ready');
+} else { setSwitching(false); report('error', 'Finch bridge unavailable'); }
+
+newButton.addEventListener('click', () => request('newNote'));
+listButton.addEventListener('click', openDrawer);
+drawerClose.addEventListener('click', () => closeDrawer(true));
+backdrop.addEventListener('click', () => closeDrawer(true));
+retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
+editorRoot.addEventListener('mouseup', offerQuote);
+editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isComposing) offerQuote(); });
+editorRoot.addEventListener('scroll', closePopup, true);
+popup.addEventListener('submit', (e) => { e.preventDefault(); void quote(); });
+window.addEventListener('resize', closePopup);
+document.addEventListener('pointerdown', (e) => { if (!popup.contains(e.target as Node)) closePopup(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!popup.classList.contains('hidden')) { closePopup(); editor?.focus(); }
+  else if (!drawer.inert) closeDrawer(true);
+});
+updateLabels();

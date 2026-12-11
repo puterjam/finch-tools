@@ -1,0 +1,204 @@
+/* Notepad page. Colors come from the platform-injected --finch-* tokens;
+   the literals below are only first-paint fallbacks for opening the page
+   directly in a browser (light, with a dark media query). */
+:root {
+  --np-bg: var(--finch-bg-main, #ffffff);
+  --np-bg-elevated: var(--finch-bg-elevated, #f5f5f4);
+  --np-text: var(--finch-text-primary, #1c1c1e);
+  --np-text-2: var(--finch-text-secondary, #6b6b70);
+  --np-text-3: var(--finch-text-tertiary, #a1a1a6);
+  --np-border: var(--finch-border, rgba(0, 0, 0, 0.08));
+  --np-accent: var(--finch-accent, #3a6df0);
+  --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
+  --np-radius: var(--finch-radius-md, 8px);
+  --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
+  /* The reused Writing editor reads these semantic aliases. */
+  --bg: var(--np-bg);
+  --card: var(--np-bg-elevated);
+  --text: var(--np-text);
+  --muted: var(--np-text-2);
+  --border: var(--np-border);
+  --accent: var(--np-accent);
+  --md-editor-font-family: var(--finch-font-mono, ui-monospace, monospace);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --np-bg: var(--finch-bg-main, #1e1e20);
+    --np-bg-elevated: var(--finch-bg-elevated, #2a2a2d);
+    --np-text: var(--finch-text-primary, #ececee);
+    --np-text-2: var(--finch-text-secondary, #a5a5ab);
+    --np-text-3: var(--finch-text-tertiary, #6e6e74);
+    --np-border: var(--finch-border, rgba(255, 255, 255, 0.1));
+    --np-hover: var(--finch-bg-hover, rgba(255, 255, 255, 0.07));
+    --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.4));
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--np-bg);
+  color: var(--np-text);
+  font: 13px/1.5 var(--finch-font-body, -apple-system, "PingFang SC", "Segoe UI", sans-serif);
+  overflow: hidden;
+}
+
+.app { display: flex; flex-direction: column; height: 100%; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--np-border);
+  flex: 0 0 auto;
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--np-radius);
+  background: transparent;
+  color: var(--np-text-2);
+  cursor: pointer;
+}
+.tool:hover { background: var(--np-hover); color: var(--np-text); }
+.tool svg { width: 17px; height: 17px; }
+.tool:disabled { opacity: 0.5; cursor: default; }
+.retry { width: auto; padding-inline: 6px; }
+[hidden] { display: none !important; }
+.note-title {
+  font-weight: 600;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.note-title:empty::before { content: attr(data-fallback); color: var(--np-text-3); font-weight: 400; }
+.spacer { flex: 1; }
+.save-status { color: var(--np-text-3); font-size: 12px; white-space: nowrap; }
+
+.editor { flex: 1; min-height: 0; overflow: hidden; }
+.editor .cm-editor { height: 100%; }
+
+/* ---- Drawer (notes list) ---- */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.18);
+  z-index: 30;
+}
+.drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(300px, 85vw);
+  background: var(--np-bg-elevated);
+  border-right: 1px solid var(--np-border);
+  box-shadow: var(--np-shadow);
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-100%);
+  transition: transform 0.18s ease;
+}
+.drawer.open { transform: translateX(0); }
+.drawer > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--np-border);
+}
+.drawer-close {
+  border: 0;
+  background: transparent;
+  color: var(--np-text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--np-radius);
+}
+.drawer-close:hover { background: var(--np-hover); color: var(--np-text); }
+.drawer-list { flex: 1; overflow-y: auto; padding: 8px; }
+.drawer-group {
+  margin: 8px 6px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--np-text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.note-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--np-radius);
+  background: transparent;
+  color: var(--np-text);
+  text-align: left;
+  cursor: pointer;
+}
+.note-row:hover { background: var(--np-hover); }
+.note-row.active { background: var(--np-hover); }
+.note-row.active .note-row-title { color: var(--np-accent); }
+.note-row-title { flex: 1; min-width: 0; }
+.note-row-time { flex: 0 0 auto; }
+.note-row-title {
+  display: block;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-row-time { display: block; font-size: 11px; color: var(--np-text-3); }
+
+/* ---- Quote popup (selection → composer) ---- */
+.quote-popup {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--np-bg-elevated);
+  border: 1px solid var(--np-border);
+  border-radius: 10px;
+  box-shadow: var(--np-shadow);
+}
+.quote-popup.hidden { display: none; }
+.quote-popup input {
+  width: clamp(80px, calc(100vw - 64px), 220px);
+  border: 0;
+  background: transparent;
+  color: var(--np-text);
+  font: inherit;
+  padding: 6px 8px;
+  outline: none;
+}
+.quote-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--np-accent);
+  color: #fff;
+  cursor: pointer;
+}
+.quote-send svg { width: 15px; height: 15px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer { transition: none; }
+}
