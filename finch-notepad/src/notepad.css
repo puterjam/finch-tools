@@ -230,23 +230,46 @@ button:focus-visible,
 }
 /* The list is a second surface of the same page, not a card floating on it:
    it shares the toolbar's background so opening it reads as the panel sliding
-   a column out, with the border and shadow doing the separating. */
+   a column out, with the border and shadow doing the separating. It lives on
+   the right, where the panel it belongs to ends. */
 .drawer {
   position: fixed;
   top: var(--np-toolbar-height, 0);
-  left: 0;
+  right: 0;
   bottom: 0;
   width: min(300px, 85vw);
   background: var(--np-bg);
-  border-right: 1px solid var(--np-border);
+  border-left: 1px solid var(--np-border);
   box-shadow: var(--np-shadow);
   z-index: 31;
   display: flex;
   flex-direction: column;
-  transform: translateX(-100%);
+  transform: translateX(100%);
   transition: transform 0.18s ease;
 }
 .drawer.open { transform: translateX(0); }
+/* Wide enough for the editor and the list side by side: the list becomes a
+   real column instead of a sheet over the text, and the toolbar button turns
+   into a toggle for it. The editor keeps 750px to itself. */
+.app.docked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app.docked > .toolbar { grid-column: 1 / -1; }
+.app.docked > .editor { grid-column: 1; grid-row: 2; min-width: 0; }
+.app.docked > .drawer {
+  position: static;
+  grid-column: 2;
+  grid-row: 2;
+  width: 300px;
+  transform: none;
+  transition: none;
+  box-shadow: none;
+}
+.app.docked > .drawer-backdrop { display: none; }
+.app.docked.list-off { grid-template-columns: minmax(0, 1fr); }
+.app.docked.list-off > .drawer { display: none; }
 /* Tabs and the close button share one row: no panel title, and the ✕ sits at
    the right end of the filter bar. */
 .drawer-top {

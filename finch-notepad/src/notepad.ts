@@ -244,7 +244,10 @@ function bind(note: Note, resume: boolean): void {
   // `setSwitching(false)` above ran before the first editor existed, so the
   // find button's "no editor yet" state is settled here.
   findButton.disabled = !api || !editor;
-  closeDrawer(false);
+  // Loading a note closes the sheet so the text is visible — but a docked
+  // column is not covering anything, and folding it on every note switch
+  // would make the toggle feel possessed.
+  if (!docked) closeDrawer(false);
   if (!resume || changed) editor?.focus();
   // Re-opening a single panel brings the page back without a title change,
   // so a resume re-applies the tab label instead of trusting the dedupe.
@@ -345,7 +348,12 @@ function renderList(): void {
     name.textContent = note.title || t('untitled');
     // The list shows the title; the tooltip shows the file it lives in.
     if (note.file) name.title = note.file;
-    const open = () => note.id === current?.id ? closeDrawer(true) : request('openNote', note.id);
+    const open = () => {
+      if (note.id !== current?.id) { request('openNote', note.id); return; }
+      // Clicking the note you are already in closes the sheet — but a docked
+      // column stays put: the list is where you browse, not a modal.
+      if (!docked) closeDrawer(true);
+    };
     const time = document.createElement('time');
     time.className = 'note-row-time';
     time.dateTime = new Date(note.updatedAt).toISOString();
@@ -458,7 +466,7 @@ function renderFavMenu(): void {
     item.append(bookmark, text, time);
     item.addEventListener('click', () => {
       closeFavMenu();
-      if (note.id === current?.id) { closeDrawer(true); return; }
+      if (note.id === current?.id) { if (!docked) closeDrawer(true); return; }
       request('openNote', note.id);
     });
     favMenu.append(item);
@@ -509,6 +517,40 @@ function syncToolbarHeight(): void {
   const height = toolbar.offsetHeight;
   if (height > 0) document.documentElement.style.setProperty('--np-toolbar-height', `${height}px`);
 }
+// The list is a right-hand column. Narrow panels slide it over the text; once
+// the editor can keep 750px beside it, it simply stays there and the toolbar
+// button turns into a toggle. Nothing here measures the DOM: the drawer width
+// is a constant below the clamp, and `85vw` otherwise.
+const LIST_WIDTH = 300;
+const DOCK_MIN_EDITOR = 750;
+let docked = false;
+let listOff = false;
+const app = byId('app');
+function dockFits(): boolean {
+  return innerWidth - Math.min(LIST_WIDTH, innerWidth * 0.85) >= DOCK_MIN_EDITOR;
+}
+function applyDock(): void {
+  const next = dockFits();
+  const changed = next !== docked;
+  docked = next;
+  app.classList.toggle('docked', docked);
+  if (!docked) {
+    // Sheet mode: closed until asked for, over the text, with the scrim.
+    listOff = false;
+    app.classList.remove('list-off');
+    drawer.classList.remove('open');
+    drawer.inert = true;
+    backdrop.hidden = true;
+  } else {
+    // Column mode: no scrim, no sliding, the editor keeps its focus.
+    drawer.classList.remove('open');
+    drawer.inert = listOff;
+    backdrop.hidden = true;
+    app.classList.toggle('list-off', listOff);
+  }
+  listButton.setAttribute('aria-expanded', String(docked ? !listOff : !drawer.inert));
+  if (changed) renderList();
+}
 function openDrawer(): void {
   closePopup();
   closeFavMenu();
@@ -519,10 +561,27 @@ function openDrawer(): void {
   (drawerList.querySelector<HTMLElement>('.active, .note-row') ?? drawerClose).focus();
 }
 function closeDrawer(restore: boolean): void {
+  if (docked) {
+    // Nothing to slide: the toggle simply folds the column away.
+    if (!listOff) { listOff = true; applyDock(); }
+    if (restore) listButton.focus();
+    return;
+  }
   if (drawer.inert) return;
   drawer.inert = true; drawer.classList.remove('open'); backdrop.hidden = true;
   listButton.setAttribute('aria-expanded', 'false');
   if (restore) listButton.focus();
+}
+function toggleList(): void {
+  closePopup();
+  closeFavMenu();
+  if (docked) {
+    listOff = !listOff;
+    applyDock();
+    if (listOff) listButton.focus();
+    return;
+  }
+  if (drawer.inert) openDrawer(); else closeDrawer(true);
 }
 
 // The find bar is the editor's own panel, docked at the bottom of the editing
@@ -532,7 +591,8 @@ function openFind(): void {
   if (!editor) return;
   closePopup();
   closeFavMenu();
-  closeDrawer(false);
+  // A docked list is not covering the editor, so leave it where it is.
+  if (!docked) closeDrawer(false);
   editor.toggleFind();
 }
 
@@ -705,7 +765,7 @@ newButton.addEventListener('click', () => {
   if (!switching && !uploads && editor && isBlankPage(editor.getValue())) { editor.focus(); return; }
   request('newNote');
 });
-listButton.addEventListener('click', openDrawer);
+listButton.addEventListener('click', toggleList);
 favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
 findButton.addEventListener('click', () => openFind());
 drawerClose.addEventListener('click', () => closeDrawer(true));
@@ -715,7 +775,7 @@ editorRoot.addEventListener('mouseup', offerQuote);
 editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isComposing) offerQuote(); });
 editorRoot.addEventListener('scroll', closePopup, true);
 popup.addEventListener('click', () => { void quote(); });
-window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); });
+window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); applyDock(); });
 // Coming back to the front (the Composer button re-opens the same single panel)
 // can leave the host's tab label at the tool name, so re-apply ours.
 window.addEventListener('focus', () => syncPanelTitle(true));
@@ -790,11 +850,12 @@ document.addEventListener('keydown', (e) => {
     row?.classList.remove('confirming');
     row?.focus();
   }
-  else if (!drawer.inert) closeDrawer(true);
+  else if (!docked && !drawer.inert) closeDrawer(true);
   else if (editor?.findOpen()) editor.toggleFind();
 });
 updateLabels();
 syncToolbarHeight();
+applyDock();
 try {
   const stored = localStorage.getItem('notepad.filter');
   if (stored === 'all' || stored === 'fav' || stored === 'user' || stored === 'ai') filter = stored;

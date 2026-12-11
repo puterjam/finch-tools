@@ -178,14 +178,20 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   // otherwise Chinese reads a step bolder than the conversation next to it.
   assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '500');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).webkitFontSmoothing), 'antialiased');
-// No title in the page: the toolbar is actions on the left, find on the right.
+// No title in the page: the toolbar is actions, then find, then the list
+// toggle at the far right where the column it opens lives.
 assert.equal(await page.locator('#noteTitle').count(), 0);
 assert.deepEqual(await page.locator('#toolbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
-  ['btnList', 'tool-sep', 'btnNew', 'btnFav', 'spacer', 'retry', 'btnFind']);
-// No standing save pill: the right end of the toolbar is the find button.
+  ['btnNew', 'btnFav', 'tool-sep', 'btnFind', 'spacer', 'retry', 'btnList']);
+// No standing save pill: the right end of the toolbar is the list toggle.
 assert.equal(await page.locator('#saveStatus').count(), 0, 'The save status is gone');
-assert.equal(await page.locator('#toolbar > *').last().getAttribute('id'), 'btnFind',
-  'Find sits at the far right');
+assert.equal(await page.locator('#toolbar > *').last().getAttribute('id'), 'btnList',
+  'The list toggle sits at the far right');
+// Its icon is the mirror of the old one: divider on the right, arrow pointing
+// back into the list.
+const listIcon = await page.locator('#btnList svg').evaluate((el) => el.outerHTML);
+assert.match(listIcon, /M15 3v18/, 'The panel divider is on the right');
+assert.match(listIcon, /m10 15-3-3 3-3/, 'The arrow points left, into the list');
 // Hovering shows our own tooltip under the control, never the native bubble —
 // and only after the pointer has rested there for two seconds.
 await page.locator('#btnNew').hover();
@@ -592,7 +598,39 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.locator('#retry').isVisible(), true, 'A failed save surfaces as retry');
   assert.equal(await page.locator('#retry').getAttribute('title'), 'disk full', '…with the reason on it');
   assert.deepEqual(errors, []);
-  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks and find/replace.');
+  // Wide enough for both columns: the list docks on the right, sits in the
+  // layout (no scrim), and the toolbar button becomes a toggle for it.
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.waitForFunction(() => document.querySelector('#app').classList.contains('docked'));
+  const dockedDrawer = page.locator('#drawer');
+  assert.equal(await dockedDrawer.isVisible(), true, 'The list is there without asking');
+  assert.equal(await page.locator('#drawerBackdrop').isVisible(), false, 'No scrim behind a docked column');
+  const boxesNow = await page.evaluate(() => {
+    const editor = document.querySelector('#editor').getBoundingClientRect();
+    const drawer = document.querySelector('#drawer').getBoundingClientRect();
+    const toolbar = document.querySelector('#toolbar').getBoundingClientRect();
+    return { editorRight: editor.right, drawerLeft: drawer.left, drawerRight: drawer.right,
+      editorWidth: editor.width, toolbarRight: toolbar.right };
+  });
+  assert.ok(boxesNow.drawerLeft >= boxesNow.editorRight - 1, 'The list sits beside the editor, not over it');
+  assert.equal(Math.round(boxesNow.drawerRight), Math.round(boxesNow.toolbarRight), 'The column ends at the panel edge');
+  assert.ok(boxesNow.editorWidth >= 750, `The editor keeps 750px beside the list, got ${boxesNow.editorWidth}`);
+  // Choosing a note must not fold the column away.
+  await page.locator('.note-row').first().click();
+  await page.waitForTimeout(200);
+  assert.equal(await dockedDrawer.isVisible(), true, 'A docked list stays after choosing a note');
+  // The toolbar button toggles it, and says so.
+  await page.locator('#btnList').click();
+  await page.waitForTimeout(150);
+  assert.equal(await dockedDrawer.isVisible(), false, 'The toggle folds the column');
+  assert.equal(await page.locator('#btnList').getAttribute('aria-expanded'), 'false');
+  assert.ok((await page.evaluate(() => document.querySelector('#editor').getBoundingClientRect().width)) > boxesNow.editorWidth,
+    'The editor takes the space back');
+  await page.locator('#btnList').click();
+  await page.waitForTimeout(150);
+  assert.equal(await dockedDrawer.isVisible(), true, 'The toggle brings it back');
+  assert.equal(await page.locator('#btnList').getAttribute('aria-expanded'), 'true');
+  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks, find/replace and the docked list.');
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.close(resolve));
