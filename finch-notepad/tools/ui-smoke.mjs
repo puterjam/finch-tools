@@ -106,6 +106,11 @@ try {
   // Creator filter as tabs, named after the current assistant.
   const allTab = page.getByRole('tab', { name: 'All' });
   await allTab.waitFor();
+  // The panel has no title bar: the filter tabs and the close button share one
+  // row, with ✕ at its right end.
+  assert.equal(await page.locator('#drawer header').count(), 0);
+  assert.deepEqual(await page.locator('.drawer-top > *').evaluateAll((els) => els.map((el) => el.id)),
+    ['drawerTabs', 'drawerClose']);
   // Opening the list focuses a row. That focus must read as a note (file
   // icon), not as a star already on offer — the swap is hover-only.
   assert.deepEqual(await page.evaluate(() => {
@@ -137,10 +142,10 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.match(await firstRow.locator('.note-row-time').textContent(), /^\d{2}:\d{2}$/, 'Today reads as a clock time');
   assert.match(await firstRow.locator('.note-row-time').getAttribute('datetime'), /T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(await firstRow.locator('.note-row-time').evaluate((el) => getComputedStyle(el).fontSize), '10.5px');
-  assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontSize), '12px');
+  assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontSize), '13px');
   // Same rendering as the app shell: regular weight and antialiased smoothing,
   // otherwise Chinese reads a step bolder than the conversation next to it.
-  assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '400');
+  assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '500');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).webkitFontSmoothing), 'antialiased');
   // Hovering a row swaps the timestamp for the delete action, in place.
   const secondRow = page.locator('.note-row').nth(1);

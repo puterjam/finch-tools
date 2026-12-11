@@ -112,7 +112,7 @@ function updateLabels(): void {
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
   label(popup, quoteKey);
   quoteLabel.textContent = t(quoteKey);
-  byId('drawerTitle').textContent = t('list');
+  drawer.setAttribute('aria-label', t('list'));
   retry.textContent = t('retry');
   status.textContent = t(statusKey);
   updateTitle(); renderList();

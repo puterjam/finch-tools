@@ -25,12 +25,11 @@
   </header>
   <div id="editor" class="editor" aria-label="Note editor"></div>
   <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
-  <aside id="drawer" class="drawer" aria-labelledby="drawerTitle" inert>
-    <header>
-      <strong id="drawerTitle">Notes</strong>
+  <aside id="drawer" class="drawer" inert>
+    <div class="drawer-top">
+      <div id="drawerTabs" class="drawer-tabs" role="tablist"></div>
       <button id="drawerClose" class="drawer-close" type="button" aria-label="Close">×</button>
-    </header>
-    <div id="drawerTabs" class="drawer-tabs" role="tablist"></div>
+    </div>
     <div id="drawerList" class="drawer-list"></div>
   </aside>
   <div id="favMenu" class="fav-menu" role="menu" aria-labelledby="btnFav" hidden></div>
