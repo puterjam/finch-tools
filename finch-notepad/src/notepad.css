@@ -11,6 +11,7 @@
   --np-accent: var(--finch-accent, #3a6df0);
   --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
   --np-fav: var(--finch-warning, #e5a50a);
+  --np-danger: var(--finch-danger, #e5484d);
   --np-radius: var(--finch-radius-md, 8px);
   --np-radius-sm: var(--finch-radius-sm, 6px);
   --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
@@ -228,13 +229,16 @@ body {
 .note-row:focus-visible { outline: 2px solid var(--np-accent); outline-offset: -2px; }
 .note-row:hover { background: var(--np-hover); }
 .note-row.active { background: var(--np-hover); }
-.note-row.active .note-row-title { color: var(--np-accent); }
+/* Titles sit at 70% of the primary colour, and the open note is the one at
+   full strength — the highlight alone says "current". */
+.note-row.active .note-row-title { color: var(--np-text); }
 .note-row-title { flex: 1; min-width: 0; }
 .note-row-time { flex: 0 0 auto; }
 .note-row-title {
   display: block;
   font-size: 12px;
   font-weight: 500;
+  color: color-mix(in srgb, var(--np-text) 70%, transparent);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -272,6 +276,31 @@ body {
 .note-row:has(.note-row-delete:focus-visible) .note-row-delete { display: grid; }
 .note-row-delete:hover { background: var(--np-hover); color: var(--np-text); }
 .note-row-delete svg { width: 14px; height: 14px; }
+/* Second step of the delete, in the same spot and with no dialog: the trash
+   becomes a short text button. Leaving the row puts the trash back. */
+.note-row-confirm {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--np-radius-sm);
+  background: var(--np-hover);
+  color: var(--np-danger);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.note-row-confirm:hover { background: var(--np-danger); color: #fff; }
+.note-row.confirming .note-row-time { visibility: hidden; }
+.note-row.confirming .note-row-delete { display: none; }
+.note-row.confirming .note-row-confirm { display: flex; }
 
 /* The left slot is one fixed 16px cell: a note reads with a file icon, and
    that same cell turns into the bookmark under the pointer (or stays a

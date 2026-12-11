@@ -66,7 +66,7 @@ try {
         async fillText(text, options) { log.push({ type: 'draft', text, options }); },
         async addContexts(contexts, options) { log.push({ type: 'contexts', contexts, options }); },
       },
-      ui: { async confirm() { return { confirmed: true }; } },
+      ui: { async confirm() { log.push({ type: 'confirm' }); return { confirmed: true }; } },
       navigation: { async openChat({ text }) { log.push({ type: 'chat', text }); } },
     };
   });
@@ -144,9 +144,26 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.equal(await secondRow.locator('.note-row-delete').isVisible(), true);
   assert.equal(await secondRow.locator('.note-row-time').isVisible(), false);
   const rowsBefore = await page.locator('.note-row').count();
+  // The first click only turns the trash into a text button: no dialog, no
+  // deletion. Leaving the row puts the trash back.
   await secondRow.locator('.note-row-delete').click();
+  assert.equal(await secondRow.locator('.note-row-confirm').isVisible(), true);
+  assert.equal(await secondRow.locator('.note-row-confirm').textContent(), 'Delete');
+  assert.equal(await page.locator('.note-row').count(), rowsBefore, 'Nothing is deleted on the first click');
+  assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'confirm')), false, 'Deleting never opens a dialog');
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(100);
+  assert.equal(await secondRow.locator('.note-row-confirm').isVisible(), false, 'Leaving the row restores the trash');
+  await secondRow.hover();
+  await secondRow.locator('.note-row-delete').click();
+  await secondRow.locator('.note-row-confirm').click();
   await page.waitForFunction((expected) => document.querySelectorAll('.note-row').length === expected, rowsBefore - 1);
   assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'deleteNote')), true);
+  // Row titles read at 70% of the primary colour; the open note is the one at
+  // full strength. The accent is never used for a selected title.
+  const titleColor = (locator) => locator.evaluate((el) => getComputedStyle(el).color);
+  assert.notEqual(await titleColor(page.locator('.note-row-title').first()), 'rgb(58, 109, 240)', 'No accent on titles');
+  assert.notEqual(await titleColor(page.locator('.note-row-title').first()), 'rgb(236, 236, 238)', 'Unselected titles are dimmed');
   // Left slot: file icon at rest, the same cell becomes the star on hover, and
   // a favorited note keeps a filled yellow star instead of the icon.
   const markRow = page.locator('.note-row').first();
@@ -187,6 +204,11 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
     '15px', 'Editor follows the host font size instead of a fixed 16px');
   await page.getByRole('button', { name: /AI memo/ }).click();
   await page.locator('.cm-content').getByText('AI memo').waitFor();
+  await page.locator('#btnList').click();
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('.note-row.active .note-row-title').evaluate((el) => getComputedStyle(el).color),
+    'rgb(236, 236, 238)', 'The open note reads at full primary colour');
+  await page.keyboard.press('Escape');
   await page.locator('.cm-content').evaluate((el) => {
     const image = new DataTransfer();
     image.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ikAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }));

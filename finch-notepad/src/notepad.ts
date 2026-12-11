@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteFailed: '删除失败，可重试', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', deleteFailed: 'Could not delete — try again', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -270,18 +270,32 @@ function renderList(): void {
     remove.setAttribute('aria-label', t('delete'));
     remove.title = t('delete');
     remove.innerHTML = icon(TRASH_PATH);
-    remove.addEventListener('click', (event) => {
+    // Deleting is confirmed in place, not in a dialog: the trash becomes a text
+    // button that actually deletes. Moving the pointer off the row (or Escape)
+    // puts the trash back, so a stray click costs nothing.
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'note-row-confirm';
+    confirm.textContent = t('deleteConfirm');
+    confirm.setAttribute('aria-label', t('deleteConfirm'));
+    confirm.addEventListener('click', (event) => {
       event.stopPropagation();
       void deleteNote(note);
     });
-    row.append(mark, name, time, remove);
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      for (const other of drawerList.querySelectorAll('.note-row.confirming')) other.classList.remove('confirming');
+      row.classList.add('confirming');
+    });
+    row.append(mark, name, time, remove, confirm);
+    row.addEventListener('mouseleave', () => row.classList.remove('confirming'));
     row.addEventListener('click', (event) => {
-      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav')) return;
+      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm')) return;
       open();
     });
     row.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav')) return;
+      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm')) return;
       event.preventDefault();
       open();
     });
@@ -348,28 +362,10 @@ function closeFavMenu(restore = false): void {
   if (restore) favButton.focus();
 }
 
-async function deleteNote(note: Meta): Promise<void> {
+// No dialog: the row's own button already asked for the second click, so this
+// runs only once the user has confirmed in place.
+function deleteNote(note: Meta): void {
   if (!api) return;
-  let confirmed = false;
-  try {
-    if (api.ui?.confirm) {
-      // The host answers `{ confirmed }`; older bridges may resolve a bare
-      // boolean or an action id, so read all three rather than guessing.
-      const result = await api.ui.confirm({
-        title: t('deleteTitle'),
-        description: note.title || t('untitled'),
-        confirmLabel: t('delete'),
-        cancelLabel: t('cancel'),
-        variant: 'danger',
-      }) as { confirmed?: boolean; action?: string } | boolean;
-      confirmed = typeof result === 'boolean'
-        ? result
-        : result?.confirmed === true || result?.action === 'confirm' || result?.action === 'primary';
-    } else {
-      confirmed = window.confirm(t('deleteTitle'));
-    }
-  } catch { confirmed = false; }
-  if (!confirmed) return;
   // A stale extension backend (installed but never reloaded) simply drops the
   // message, which used to look like a dead button. Watch for the list change
   // and say so instead of staying silent.
@@ -564,6 +560,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!popup.classList.contains('hidden')) { closePopup(); editor?.focus(); }
   else if (!favMenu.hidden) closeFavMenu(true);
+  else if (drawerList.querySelector('.note-row.confirming')) {
+    // Escape backs out of the in-place delete confirmation before it closes
+    // the drawer.
+    const row = drawerList.querySelector<HTMLElement>('.note-row.confirming');
+    row?.classList.remove('confirming');
+    row?.focus();
+  }
   else if (!drawer.inert) closeDrawer(true);
 });
 updateLabels();
