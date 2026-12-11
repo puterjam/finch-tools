@@ -99,6 +99,13 @@ try {
   // A new note opens as a titled blank page, caret below the heading.
   await page.getByRole('button', { name: 'New note' }).click();
   await page.locator('.cm-content').getByText('未命名笔记').waitFor();
+  // Clicking 新建 again while the page is still blank must not stack another
+  // empty note on disk.
+  const newNotePosts = () => page.evaluate(() => window.events.filter((m) => m.type === 'newNote').length);
+  const createdBefore = await newNotePosts();
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.waitForTimeout(200);
+  assert.equal(await newNotePosts(), createdBefore, 'A blank page is reused instead of stacking notes');
   await page.keyboard.type('第一行');
   assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown),
     /^# 未命名笔记\n\n第一行$/);
@@ -147,6 +154,9 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   // otherwise Chinese reads a step bolder than the conversation next to it.
   assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontWeight), '500');
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).webkitFontSmoothing), 'antialiased');
+// The toolbar title and the save status are the same font-medium as the panel.
+assert.equal(await page.locator('#noteTitle').evaluate((el) => getComputedStyle(el).fontWeight), '500');
+assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle(el).fontWeight), '500');
   // Hovering a row swaps the timestamp for the delete action, in place.
   const secondRow = page.locator('.note-row').nth(1);
   await secondRow.hover();

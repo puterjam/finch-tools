@@ -537,7 +537,16 @@ if (api) {
   request('ready');
 } else { setSwitching(false); report('error', 'Finch bridge unavailable'); }
 
-newButton.addEventListener('click', () => request('newNote'));
+// A page that holds nothing but its heading is the note the user is already on:
+// clicking 新建 again should put the caret back there instead of leaving a trail
+// of identical "# 未命名笔记" files on disk.
+function isBlankPage(markdown: string): boolean {
+  return markdown.replace(/^\s*#[^\n]*\n?/, '').trim() === '';
+}
+newButton.addEventListener('click', () => {
+  if (!switching && !uploads && editor && isBlankPage(editor.getValue())) { editor.focus(); return; }
+  request('newNote');
+});
 listButton.addEventListener('click', openDrawer);
 favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
 drawerClose.addEventListener('click', () => closeDrawer(true));
