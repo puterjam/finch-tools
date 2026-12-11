@@ -209,6 +209,16 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.equal(await page.locator('.note-row.active .note-row-title').evaluate((el) => getComputedStyle(el).color),
     'rgb(236, 236, 238)', 'The open note reads at full primary colour');
   await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'btnList', 'Esc returns focus to the list button');
+  // That focus must not paint an accent ring: every control focuses with a
+  // light 20% tint.
+  const ring = await page.locator('#btnList').evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { style: style.outlineStyle, color: style.outlineColor };
+  });
+  assert.equal(ring.style, 'solid');
+  assert.match(ring.color, /0?\.2\b/, 'The focus ring is a 20% tint');
+  assert.doesNotMatch(ring.color, /58, 109, 240/, 'The focus ring never uses the accent');
   await page.locator('.cm-content').evaluate((el) => {
     const image = new DataTransfer();
     image.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ikAAAAASUVORK5CYII='), (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }));

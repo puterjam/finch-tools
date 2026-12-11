@@ -12,6 +12,9 @@
   --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
   --np-fav: var(--finch-warning, #e5a50a);
   --np-danger: var(--finch-danger, #e5484d);
+  /* Keyboard focus reads as a light 20% tint of the text colour, never the
+     accent ring the UA draws. */
+  --np-focus: color-mix(in srgb, var(--np-text) 20%, transparent);
   --np-radius: var(--finch-radius-md, 8px);
   --np-radius-sm: var(--finch-radius-sm, 6px);
   --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
@@ -77,6 +80,16 @@ body {
 .tool:disabled { opacity: 0.5; cursor: default; }
 .retry { width: auto; padding-inline: 6px; }
 [hidden] { display: none !important; }
+/* One focus treatment for every control in the page: a light, 20% tint instead
+   of the browser's accent ring (which read as a loud blue halo after Esc
+   closed the list). */
+button:focus-visible,
+[role='button']:focus-visible,
+[role='menuitem']:focus-visible,
+[role='tab']:focus-visible {
+  outline: 2px solid var(--np-focus);
+  outline-offset: 0;
+}
 .note-title {
   font-weight: 600;
   font-size: 12px;
@@ -226,7 +239,6 @@ body {
   cursor: pointer;
   position: relative;
 }
-.note-row:focus-visible { outline: 2px solid var(--np-accent); outline-offset: -2px; }
 .note-row:hover { background: var(--np-hover); }
 .note-row.active { background: var(--np-hover); }
 /* Titles sit at 70% of the primary colour, and the open note is the one at
