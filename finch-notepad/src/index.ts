@@ -168,6 +168,25 @@ export function activate(ctx: finch.MiniToolContext): void {
     state.ready = true;
     send(state, { type: 'note', note, notes: sorted(index), resume: type === 'resume' });
   }
+  async function deleteNote(state: PanelState, id: unknown): Promise<void> {
+    if (typeof id !== 'string' || !noteId.test(id)) throw new Error('Note not found');
+    await flushSaves();
+    const index = await readIndex();
+    if (!index.notes.some((note) => note.id === id)) throw new Error('Note not found');
+    await rm(pathFor(id), { force: true });
+    index.notes = index.notes.filter((note) => note.id !== id);
+    if (index.lastNoteId === id) index.lastNoteId = sorted(index)[0]?.id;
+    await writeIndex(index);
+    broadcast({ type: 'notesChanged', notes: sorted(index) }, state);
+    if (state.id === id) {
+      // The open editor can't keep pointing at a deleted file: fall back to the
+      // newest remaining note, or start a fresh one when nothing is left.
+      const next = sorted(index)[0];
+      await showNote(state, next ? 'openNote' : 'newNote', next?.id);
+    } else {
+      send(state, { type: 'notesChanged', notes: sorted(index) });
+    }
+  }
   async function pasteImage(state: PanelState, message: Record<string, unknown>): Promise<void> {
     const { requestId, data, mimeType } = message;
     try {
@@ -208,6 +227,12 @@ export function activate(ctx: finch.MiniToolContext): void {
           }
           break;
         case 'pasteImage': if (state.ready) return pasteImage(state, message); break;
+        case 'deleteNote':
+          // Return the job itself so a caller that awaits its message is
+          // ordered after the deletion, exactly like the other handlers.
+          return serial(() => deleteNote(state, message.id)).catch((error: unknown) => {
+            send(state, { type: 'error', message: detail(error) });
+          });
       }
     });
     const visibility = panel.onDidChangeVisibility((visible) => {

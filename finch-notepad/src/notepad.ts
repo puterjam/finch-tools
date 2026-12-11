@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteHint: '删除后无法恢复。', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', deleteHint: 'This cannot be undone.', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -174,8 +174,12 @@ function renderList(): void {
     header.textContent = t(source === 'ai' ? 'ai' : 'mine');
     drawerList.append(header);
     for (const note of group) {
-      const row = document.createElement('button');
-      row.type = 'button'; row.className = 'note-row'; row.dataset.noteId = note.id;
+      // A row holds a second button (delete), so it is a div with button
+      // semantics rather than a <button> — nesting one inside would be invalid.
+      const row = document.createElement('div');
+      row.className = 'note-row'; row.dataset.noteId = note.id;
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
       if (note.id === current?.id) { row.classList.add('active'); row.setAttribute('aria-current', 'true'); }
       const name = document.createElement('span');
       name.className = 'note-row-title'; name.textContent = note.title || t('untitled');
@@ -184,19 +188,58 @@ function renderList(): void {
       time.dateTime = new Date(note.updatedAt).toISOString();
       time.textContent = timeLabel(note.updatedAt);
       time.title = fullStamp(note.updatedAt);
-      row.append(name, time);
-      row.addEventListener('click', () => note.id === current?.id ? closeDrawer(true) : request('openNote', note.id));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'note-row-delete';
+      remove.dataset.noteId = note.id;
+      remove.setAttribute('aria-label', t('delete'));
+      remove.title = t('delete');
+      remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>';
+      remove.addEventListener('click', (event) => { event.stopPropagation(); void deleteNote(note); });
+      row.append(name, time, remove);
+      const open = () => note.id === current?.id ? closeDrawer(true) : request('openNote', note.id);
+      row.addEventListener('click', (event) => {
+        if ((event.target as HTMLElement).closest('.note-row-delete')) return;
+        open();
+      });
+      row.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if ((event.target as HTMLElement).closest('.note-row-delete')) return;
+        event.preventDefault();
+        open();
+      });
       drawerList.append(row);
       if (focusedId === note.id) row.focus({ preventScroll: true });
     }
   }
 }
+async function deleteNote(note: Meta): Promise<void> {
+  if (!api) return;
+  let confirmed = false;
+  try {
+    if (api.ui?.confirm) {
+      confirmed = (await api.ui.confirm({
+        title: t('deleteTitle'),
+        description: note.title || t('untitled'),
+        message: t('deleteHint'),
+        confirmLabel: t('delete'),
+        cancelLabel: t('cancel'),
+        variant: 'danger',
+      })).confirmed;
+    } else {
+      confirmed = window.confirm(t('deleteTitle'));
+    }
+  } catch { confirmed = false; }
+  if (!confirmed) return;
+  api.postMessage({ type: 'deleteNote', id: note.id });
+}
+
 function openDrawer(): void {
   closePopup();
   drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = false;
   listButton.setAttribute('aria-expanded', 'true');
   renderList();
-  (drawerList.querySelector<HTMLButtonElement>('.active, .note-row') ?? drawerClose).focus();
+  (drawerList.querySelector<HTMLElement>('.active, .note-row') ?? drawerClose).focus();
 }
 function closeDrawer(restore: boolean): void {
   if (drawer.inert) return;

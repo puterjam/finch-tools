@@ -202,7 +202,9 @@ body {
   color: var(--np-text);
   text-align: left;
   cursor: pointer;
+  position: relative;
 }
+.note-row:focus-visible { outline: 2px solid var(--np-accent); outline-offset: -2px; }
 .note-row:hover { background: var(--np-hover); }
 .note-row.active { background: var(--np-hover); }
 .note-row.active .note-row-title { color: var(--np-accent); }
@@ -217,6 +219,38 @@ body {
   white-space: nowrap;
 }
 .note-row-time { display: block; font-size: 10.5px; color: var(--np-text-3); white-space: nowrap; }
+/* Hovering a row trades the timestamp for the delete action, in the same
+   spot — nothing shifts, and the destructive target is only there when the
+   pointer is already on that row. */
+.note-row-delete {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--np-text-3);
+  cursor: pointer;
+}
+/* The timestamp gives way to the delete action in the same spot, so nothing
+   shifts. `focus-visible` (not `focus-within`) keeps the time readable for
+   the active row — the drawer focuses it on open, and that focus is not a
+   keyboard reveal. Tabbing to either the row or its delete button still
+   swaps them, because a focused hidden button would be unusable. */
+.note-row:hover .note-row-time,
+.note-row:focus-visible .note-row-time,
+.note-row:has(.note-row-delete:focus-visible) .note-row-time { visibility: hidden; }
+.note-row:hover .note-row-delete,
+.note-row:focus-visible .note-row-delete,
+.note-row:has(.note-row-delete:focus-visible) .note-row-delete { display: grid; }
+.note-row-delete:hover { background: var(--np-hover); color: var(--np-text); }
+.note-row-delete svg { width: 14px; height: 14px; }
 
 /* ---- Quote popup (selection → composer) ---- */
 /* One tap, no comment field: a floating action pill next to the selection.

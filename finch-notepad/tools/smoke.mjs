@@ -74,11 +74,22 @@ try {
   assert.equal((await readdir(join(storagePath, 'assets'))).length, 1);
   await fresh.send('pasteImage', { requestId: 3, data, mimeType: 'image/svg+xml' });
   assert.equal(fresh.last('pasteImageError').requestId, 3);
+  // Deleting a note another panel has open only refreshes the list…
+  const aiNote = fresh.last('note').notes.find((n) => n.source === 'ai');
+  await fresh.send('deleteNote', { id: second.id });
+  assert.equal(fresh.last('notesChanged').notes.some((n) => n.id === second.id), false);
+  assert.equal(fresh.last('note').note.id, first.id, 'Deleting a background note keeps the open one');
+  // …while deleting the open note falls back to the newest remaining one.
+  await fresh.send('deleteNote', { id: first.id });
+  assert.notEqual(fresh.last('note').note.id, first.id);
+  assert.equal(fresh.last('note').note.id, aiNote.id);
   assert.equal(composerAction.id, 'notepad-open');
   assert.equal(typeof composerAction.provider.onClick, 'function');
   await composerAction.provider.onClick({}, {});
   assert.equal(panelsOpened, 1, 'Composer button opens the panel directly, without a menu');
   console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry.');
 } finally {
-  await rm(storagePath, { recursive: true, force: true });
+  // The debounced save queue can still be flushing when the test ends; a
+  // retrying rm avoids a flaky ENOTEMPTY without hiding real failures.
+  await rm(storagePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 }

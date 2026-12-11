@@ -39,12 +39,22 @@ try {
           if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes }); }
           if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes });
           if (m.type === 'pasteImage') deliver({ type: 'pastedImage', requestId: m.requestId, url: 'data:image/png;base64,' + m.data });
+        if (m.type === 'deleteNote') {
+          const index = notes.findIndex((n) => n.id === m.id);
+          if (index >= 0) {
+            notes.splice(index, 1);
+            // Deleting a note the editor isn't showing only refreshes the
+            // list; the drawer stays open (the real backend does the same).
+            deliver({ type: 'notesChanged', notes });
+          }
+        }
         });
       },
       composer: {
         async fillText(text, options) { log.push({ type: 'draft', text, options }); },
         async addContexts(contexts, options) { log.push({ type: 'contexts', contexts, options }); },
       },
+      ui: { async confirm() { return { confirmed: true }; } },
       navigation: { async openChat({ text }) { log.push({ type: 'chat', text }); } },
     };
   });
@@ -87,6 +97,15 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.match(await firstRow.locator('.note-row-time').getAttribute('datetime'), /T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(await firstRow.locator('.note-row-time').evaluate((el) => getComputedStyle(el).fontSize), '10.5px');
   assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontSize), '12px');
+  // Hovering a row swaps the timestamp for the delete action, in place.
+  const secondRow = page.locator('.note-row').nth(1);
+  await secondRow.hover();
+  assert.equal(await secondRow.locator('.note-row-delete').isVisible(), true);
+  assert.equal(await secondRow.locator('.note-row-time').isVisible(), false);
+  const rowsBefore = await page.locator('.note-row').count();
+  await secondRow.locator('.note-row-delete').click();
+  await page.waitForFunction((expected) => document.querySelectorAll('.note-row').length === expected, rowsBefore - 1);
+  assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'deleteNote')), true);
   assert.equal(await page.locator('.cm-editor').first().evaluate((el) => getComputedStyle(el).fontSize),
     '15px', 'Editor follows the host font size instead of a fixed 16px');
   await page.getByRole('button', { name: /AI memo/ }).click();
