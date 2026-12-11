@@ -312,17 +312,20 @@ export function activate(ctx: finch.MiniToolContext): void {
   ctx.subscriptions.push(ctx.tools.register({
     name: 'notepad_note',
     title: 'Notepad',
-    description: `Read or create quick notes for the user. Notes are shared across all Sessions.
+    description: `Read, create or edit quick notes for the user. Notes are shared across all Sessions.
 action:
   list — list notes by last update, with their IDs and creators
   read — read a note by ID; omit id = the most recently updated note
-  create — save Markdown as a new AI-created note without switching the user's editor`,
+  create — save Markdown as a new AI-created note without switching the user's editor
+  edit — replace a note's whole Markdown (requires id and content); read it first and keep the parts you were not asked to change
+  append — add Markdown to the end of an existing note (requires id and content); safer than edit when the user may be typing
+An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'read', 'create'] },
-        id: { type: 'string', description: 'Note ID for read. Omit id = read the most recently updated note.' },
-        content: { type: 'string', description: 'Markdown to save; required for create' },
+        action: { type: 'string', enum: ['list', 'read', 'create', 'edit', 'append'] },
+        id: { type: 'string', description: 'Note ID for read/edit/append. Omit id on read = the most recently updated note.' },
+        content: { type: 'string', description: 'Markdown to save; required for create/edit/append' },
       },
       required: ['action'],
     },
@@ -350,6 +353,38 @@ action:
             if (typeof input.content !== 'string' || !input.content.trim()) return response(t('contentRequired', 'Markdown content is required.'), true);
             const note = await createNote(index, 'ai', input.content);
             return response(t('created', 'Created AI note "{title}" ({id}).').replace('{id}', () => note.id).replace('{title}', () => note.title || untitled));
+          }
+          case 'edit':
+          case 'append': {
+            if (typeof input.id !== 'string' || !noteId.test(input.id)) {
+              return response(t('idRequired', 'A note id is required for edit/append.'), true);
+            }
+            if (typeof input.content !== 'string' || !input.content.trim()) {
+              return response(t('contentRequired', 'Markdown content is required.'), true);
+            }
+            // A debounced save may still be in flight; write it first so the
+            // edit is not silently overwritten a moment later.
+            await flushSaves();
+            const live = await readIndex();
+            const meta = live.notes.find((note) => note.id === input.id);
+            if (!meta) return response(t('notFound', 'Note not found.'), true);
+            const previous = await readFile(pathFor(meta.id), 'utf8').catch(() => '');
+            const content = input.action === 'edit'
+              ? input.content
+              : `${previous.replace(/\s*$/, '')}\n\n${input.content.trim()}\n`;
+            await atomicWrite(pathFor(meta.id), content);
+            meta.title = titleOf(content);
+            meta.updatedAt = Math.max(Date.now(), meta.updatedAt + 1);
+            await writeIndex(live);
+            // Let an open editor show the new text straight away.
+            for (const state of panels.values()) {
+              if (!state.ready || state.id !== meta.id) continue;
+              send(state, { type: 'noteUpdated', note: { ...meta, path: pathFor(meta.id), markdown: content } });
+            }
+            broadcast({ type: 'notesChanged', notes: sorted(live) });
+            const key = input.action === 'edit' ? 'updated' : 'appended';
+            const fallback = input.action === 'edit' ? 'Updated "{title}".' : 'Appended to "{title}".';
+            return response(t(key, fallback).replace('{title}', () => meta.title || untitled));
           }
           default: return response('Unknown action.', true);
         }

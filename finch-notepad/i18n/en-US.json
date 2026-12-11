@@ -4,5 +4,8 @@
   "tool.untitled": "Untitled",
   "tool.notFound": "Note not found.",
   "tool.contentRequired": "Markdown content is required.",
-  "tool.created": "Created AI note \"{title}\" ({id})."
+  "tool.created": "Created AI note \"{title}\" ({id}).",
+  "tool.idRequired": "A note id is required for edit/append.",
+  "tool.updated": "Updated \"{title}\".",
+  "tool.appended": "Appended to \"{title}\"."
 }

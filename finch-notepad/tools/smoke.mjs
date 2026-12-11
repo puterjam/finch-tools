@@ -103,6 +103,19 @@ try {
   const fallback = panel('fallback', { noteId: '../nope' });
   await fallback.send('ready');
   assert.equal(fallback.last('note').notes.length > 0, true, 'A bad payload still opens a note');
+  // AI edits rewrite the file, retitle the note, and tell an open panel to
+  // refresh; append keeps what was there.
+  const edited = await execute({ action: 'edit', id: first.id, content: '# Edited\n\nbody' });
+  assert.equal(edited.isError, false);
+  assert.equal(await readFile(first.path, 'utf8'), '# Edited\n\nbody');
+  assert.equal(fresh.last('noteUpdated').note.markdown, '# Edited\n\nbody');
+  assert.equal(fresh.last('noteUpdated').note.title, 'Edited');
+  assert.equal(a.last('notesChanged').notes.find((n) => n.id === first.id).title, 'Edited');
+  await execute({ action: 'append', id: first.id, content: '- more' });
+  assert.equal(await readFile(first.path, 'utf8'), '# Edited\n\nbody\n\n- more\n');
+  assert.equal((await execute({ action: 'edit', id: 'not-a-note', content: 'x' })).isError, true);
+  assert.equal((await execute({ action: 'edit', id: first.id })).isError, true);
+  assert.equal((await execute({ action: 'append', id: first.id, content: '   ' })).isError, true);
   // Deleting a note another panel has open only refreshes the list…
   const aiNote = fresh.last('note').notes.find((n) => n.source === 'ai');
   await fresh.send('deleteNote', { id: second.id });
