@@ -10,6 +10,12 @@
       "tooltip": "打开记事本"
     }
   },
+  "contributes": {
+    "settingsMenu": {
+      "tooltip": "记事本设置"
+    }
+  },
+  "settings.openFolder": "在 Finder 中打开记事目录",
   "note.untitledHeading": "未命名笔记",
   "tool.empty": "还没有记事。",
   "tool.untitled": "无标题",

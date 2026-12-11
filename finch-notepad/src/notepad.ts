@@ -3,12 +3,12 @@ import type { WebviewBridgeApi } from 'finch';
 declare global { interface Window { finch?: WebviewBridgeApi } }
 type Editor = ReturnType<typeof window.MarkdownCodeMirror.create>;
 type Selection = NonNullable<ReturnType<Editor['getSelection']>>;
-interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: number; fav?: boolean }
+interface Meta { id: string; file?: string; title: string; source: 'user' | 'ai'; updatedAt: number; fav?: boolean }
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -39,6 +39,7 @@ const tip = byId('tip');
 const BOOKMARK_PATH = '<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>';
 const FILE_PATH = '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>';
 const TRASH_PATH = '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>';
+const FOLDER_PATH = '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>';
 const icon = (inner: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 let current: Note | undefined;
 let notes: Meta[] = [];
@@ -315,6 +316,8 @@ function renderList(): void {
     const name = document.createElement('span');
     name.className = 'note-row-title';
     name.textContent = note.title || t('untitled');
+    // The list shows the title; the tooltip shows the file it lives in.
+    if (note.file) name.title = note.file;
     const open = () => note.id === current?.id ? closeDrawer(true) : request('openNote', note.id);
     const time = document.createElement('time');
     time.className = 'note-row-time';
@@ -328,6 +331,21 @@ function renderList(): void {
     remove.setAttribute('aria-label', t('delete'));
     remove.dataset.tip = t('delete');
     remove.innerHTML = icon(TRASH_PATH);
+    // Notes are ordinary files in a folder the user can open, so the row can
+    // hand them straight to Finder — left of the trash, same reveal-on-hover.
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'note-row-reveal';
+    show.dataset.noteId = note.id;
+    show.setAttribute('aria-label', t('reveal'));
+    show.dataset.tip = t('reveal');
+    show.innerHTML = icon(FOLDER_PATH);
+    show.addEventListener('click', (event) => {
+      event.stopPropagation();
+      // Not `request()`: revealing a file must not turn the panel title into
+      // "opening…" or drop the editor into a switching state.
+      api?.postMessage({ type: 'reveal', id: note.id });
+    });
     // Deleting is confirmed in place, not in a dialog: the trash becomes a text
     // button that actually deletes. Moving the pointer off the row (or Escape)
     // puts the trash back, so a stray click costs nothing.
@@ -345,14 +363,14 @@ function renderList(): void {
       for (const other of drawerList.querySelectorAll('.note-row.confirming')) other.classList.remove('confirming');
       row.classList.add('confirming');
     });
-    row.append(mark, name, time, remove, confirm);
+    row.append(mark, name, time, show, remove, confirm);
     row.addEventListener('click', (event) => {
-      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm')) return;
+      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm, .note-row-reveal')) return;
       open();
     });
     row.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm')) return;
+      if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm, .note-row-reveal')) return;
       event.preventDefault();
       open();
     });
@@ -619,6 +637,11 @@ if (api) {
       }
       case 'saveError':
         if (current?.id === m.id && m.sequence === sequence) { failed = true; report('error', String(m.message)); }
+        break;
+      case 'revealError':
+        // A failed Finder jump is not a note problem, so it does not hijack the
+        // retry pill: say it in a toast and leave the editor alone.
+        void api?.ui.toast({ title: t('revealFailed'), description: String(m.message), variant: 'error' }).catch(() => {});
         break;
       case 'error':
         setSwitching(false); failed = !current || dirty; report('error', String(m.message));

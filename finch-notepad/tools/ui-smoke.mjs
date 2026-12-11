@@ -289,11 +289,25 @@ assert.equal(await page.locator('.cm-content').evaluate((el) => getComputedStyle
 const panelTitles = await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').map((m) => m.title));
 assert.ok(panelTitles.includes('Selected words here'), 'The first note names the tab');
 assert.equal(panelTitles.at(-1), '未命名笔记', 'A new blank note renames the tab');
-  // Hovering a row swaps the timestamp for the delete action, in place.
+  // Hovering a row swaps the timestamp for the row actions, in place.
   const secondRow = page.locator('.note-row').nth(1);
   await secondRow.hover();
   assert.equal(await secondRow.locator('.note-row-delete').isVisible(), true);
   assert.equal(await secondRow.locator('.note-row-time').isVisible(), false);
+  // Reveal sits left of the trash, one row-actions pair, same hover reveal.
+  const reveal = secondRow.locator('.note-row-reveal');
+  assert.equal(await reveal.isVisible(), true, 'The reveal button appears with the trash');
+  const order = await secondRow.evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const at = (sel) => row.querySelector(sel).getBoundingClientRect().left - box.left;
+    return { reveal: at('.note-row-reveal'), delete: at('.note-row-delete'), right: at('.note-row-delete') + 22 };
+  });
+  assert.ok(order.reveal < order.delete, 'Reveal is left of the trash');
+  assert.equal(Math.round(order.delete - (order.reveal + 22)), 2, 'The two icons sit 2px apart');
+  assert.match(await reveal.evaluate((el) => el.querySelector('svg').outerHTML), /m6 14 1\.5-2\.9/, 'Real Lucide folder-open geometry');
+  await reveal.click();
+  assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'reveal')), true, 'The row asks the backend to reveal the file');
+  assert.equal(await page.locator('.cm-content').count(), 1, 'Revealing does not disturb the editor');
   const rowsBefore = await page.locator('.note-row').count();
   // The first click only turns the trash into a text button: no dialog, no
   // deletion. Leaving the row puts the trash back.

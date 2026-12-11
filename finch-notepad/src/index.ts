@@ -1,10 +1,14 @@
 import type * as finch from 'finch';
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 
 interface NoteMeta {
   id: string;
+  /** File name inside the notes folder, e.g. `周会要点.md`. */
+  file: string;
   title: string;
   source: 'user' | 'ai';
   createdAt: number;
@@ -41,6 +45,70 @@ function titleOf(markdown: string): string {
   return first.trim().replace(/^[-*#>\s`]+/, '').slice(0, 80);
 }
 
+// Notes are plain Markdown files named after their title, so the folder can be
+// browsed (and edited) in Finder like any other notes app. The name is derived,
+// never trusted: strip what Windows rejects, collapse whitespace, keep CJK.
+function fileNameFor(title: string, fallback: string): string {
+  const cleaned = title
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s]+/, '')
+    .replace(/[.\s]+$/, '')
+    .slice(0, 60)
+    .replace(/[.\s]+$/, '');
+  return `${cleaned || fallback}.md`;
+}
+
+/** `周会.md`, then `周会-2.md`, … — never two notes on one file. */
+function uniqueFileName(notes: NoteMeta[], name: string, exceptId?: string): string {
+  const base = name.replace(/\.md$/i, '');
+  const used = new Set(notes
+    .filter((note) => note.id !== exceptId && note.file)
+    .map((note) => note.file.toLowerCase()));
+  let candidate = `${base}.md`;
+  for (let index = 2; used.has(candidate.toLowerCase()); index += 1) candidate = `${base}-${index}.md`;
+  return candidate;
+}
+
+/** True when two paths are the same file (case-only rename on macOS). */
+async function sameFile(a: string, b: string): Promise<boolean> {
+  try {
+    const [left, right] = await Promise.all([stat(a), stat(b)]);
+    return left.ino === right.ino && left.dev === right.dev;
+  } catch { return false; }
+}
+
+/** The command that shows a file in Finder / Explorer / the Linux file manager. */
+export function revealCommand(file: string, platform: string = process.platform): { command: string; args: string[] } {
+  if (platform === 'darwin') return { command: 'open', args: ['-R', file] };
+  if (platform === 'win32') return { command: 'explorer.exe', args: ['/select,', file] };
+  return { command: 'xdg-open', args: [path.dirname(file)] };
+}
+
+/** The command that opens a folder in Finder / Explorer / the Linux file manager. */
+export function openFolderCommand(dir: string, platform: string = process.platform): { command: string; args: string[] } {
+  if (platform === 'win32') return { command: 'explorer.exe', args: [dir] };
+  if (platform === 'darwin') return { command: 'open', args: [dir] };
+  return { command: 'xdg-open', args: [dir] };
+}
+
+function spawn(command: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+function reveal(file: string): Promise<void> {
+  const { command, args } = revealCommand(file);
+  return spawn(command, args);
+}
+
+function openFolder(dir: string): Promise<void> {
+  const { command, args } = openFolderCommand(dir);
+  return spawn(command, args);
+}
+
 async function atomicWrite(target: string, content: string | Buffer): Promise<void> {
   const temp = `${target}.${randomUUID()}.tmp`;
   try {
@@ -53,9 +121,15 @@ async function atomicWrite(target: string, content: string | Buffer): Promise<vo
 }
 
 export function activate(ctx: finch.MiniToolContext): void {
-  const notesDir = path.join(ctx.storagePath, 'notes');
+  // Notes live where a person can actually find them: a plain folder of
+  // `<标题>.md` files in Documents. The index (ids, creator, favorites) stays
+  // in the app's private storage, so nothing about the folder has to be
+  // understood by other apps.
+  const notesRoot = path.join(homedir(), 'Documents', 'Finch Notepad');
+  const legacyDir = path.join(ctx.storagePath, 'notes');
   const assetsDir = path.join(ctx.storagePath, 'assets');
   const indexPath = path.join(ctx.storagePath, 'notes.json');
+  const untitledFile = () => ctx.i18n.t('note.untitledHeading') || 'Untitled note';
   const panels = new Map<string, PanelState>();
   const pending = new Map<PanelState, PendingSave>();
   let queue: Promise<unknown> = Promise.resolve();
@@ -83,30 +157,106 @@ export function activate(ctx: finch.MiniToolContext): void {
   }
   const writeIndex = (index: NoteIndex) => atomicWrite(indexPath, JSON.stringify(index, null, 2));
   const sorted = (index: NoteIndex) => [...index.notes].sort((a, b) => b.updatedAt - a.updatedAt);
-  const pathFor = (id: string) => path.join(notesDir, `${id}.md`);
+  const fileOf = (meta: NoteMeta) => path.join(notesRoot, meta.file);
+  async function ensureRoot(): Promise<void> { await mkdir(notesRoot, { recursive: true }); }
   // A brand-new note starts as a titled blank page: the heading doubles as the
   // list title, and the empty line is where the caret lands.
-  const blankNote = () => `# ${ctx.i18n.t('note.untitledHeading') || 'Untitled note'}\n\n`;
+  const blankNote = () => `# ${untitledFile()}\n\n`;
+  // Older builds kept `notes/<uuid>.md` in private storage. Move those out to
+  // readable file names once, before anything reads a note.
+  async function migrate(index: NoteIndex): Promise<void> {
+    if (!index.notes.some((note) => !note.file)) return;
+    await ensureRoot();
+    for (const meta of index.notes) {
+      if (meta.file) continue;
+      const name = uniqueFileName(index.notes, fileNameFor(meta.title, untitledFile()), meta.id);
+      const target = path.join(notesRoot, name);
+      try { await rename(path.join(legacyDir, `${meta.id}.md`), target); }
+      catch (error) {
+        if (!hasCode(error, 'ENOENT')) throw error;
+        // The old file is already gone; an empty page beats a lost list row.
+        await atomicWrite(target, blankNote());
+      }
+      meta.file = name;
+    }
+    await writeIndex(index);
+    await rm(legacyDir, { recursive: true, force: true }).catch(() => {});
+  }
+  let prepared: Promise<void> | undefined;
+  function prepare(): Promise<void> {
+    prepared ??= readIndex().then(migrate).catch((error: unknown) => {
+      prepared = undefined;
+      throw error;
+    });
+    return prepared;
+  }
+  // The folder is editable by other apps: files added in Finder show up as
+  // notes, files deleted there leave the list. Returns true when the index
+  // changed, so callers can skip a second write.
+  async function syncFolder(index: NoteIndex): Promise<boolean> {
+    let entries;
+    try { entries = await readdir(notesRoot, { withFileTypes: true }); }
+    catch (error) { if (hasCode(error, 'ENOENT')) return false; throw error; }
+    const onDisk = new Map(entries
+      .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && /\.md$/i.test(entry.name))
+      .map((entry) => [entry.name.toLowerCase(), entry.name]));
+    const kept = new Set<string>();
+    const next: NoteMeta[] = [];
+    let changed = false;
+    for (const meta of index.notes) {
+      const actual = meta.file ? onDisk.get(meta.file.toLowerCase()) : undefined;
+      if (!actual || kept.has(actual.toLowerCase())) { changed = true; continue; }
+      kept.add(actual.toLowerCase());
+      if (actual !== meta.file) { meta.file = actual; changed = true; }
+      next.push(meta);
+    }
+    for (const [key, name] of onDisk) {
+      if (kept.has(key)) continue;
+      kept.add(key);
+      const full = path.join(notesRoot, name);
+      const info = await stat(full).catch(() => undefined);
+      if (!info) continue;
+      const markdown = await readFile(full, 'utf8').catch(() => '');
+      next.push({
+        id: randomUUID(),
+        file: name,
+        title: titleOf(markdown) || name.replace(/\.md$/i, ''),
+        source: 'user',
+        createdAt: info.birthtimeMs || info.mtimeMs,
+        updatedAt: info.mtimeMs,
+      });
+      changed = true;
+    }
+    if (!changed) return false;
+    index.notes = next;
+    if (index.lastNoteId && !next.some((note) => note.id === index.lastNoteId)) {
+      index.lastNoteId = [...next].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id;
+    }
+    await writeIndex(index);
+    return true;
+  }
   async function readNote(index: NoteIndex, id: unknown): Promise<Note | undefined> {
     if (typeof id !== 'string' || !noteId.test(id)) return;
     const meta = index.notes.find((note) => note.id === id);
-    if (!meta) return;
-    const file = pathFor(id);
+    if (!meta || !meta.file) return;
+    const file = fileOf(meta);
     try { return { ...meta, path: file, markdown: await readFile(file, 'utf8') }; }
     catch (error) { if (!hasCode(error, 'ENOENT')) throw error; }
   }
   async function createNote(index: NoteIndex, source: NoteMeta['source'], markdown: string): Promise<Note> {
-    await mkdir(notesDir, { recursive: true });
+    await ensureRoot();
     const id = randomUUID();
     const now = Date.now();
-    const meta: NoteMeta = { id, source, title: titleOf(markdown), createdAt: now, updatedAt: now };
-    const file = pathFor(id);
-    await atomicWrite(file, markdown);
+    const title = titleOf(markdown);
+    const file = uniqueFileName(index.notes, fileNameFor(title, untitledFile()));
+    const meta: NoteMeta = { id, file, source, title, createdAt: now, updatedAt: now };
+    const target = path.join(notesRoot, file);
+    await atomicWrite(target, markdown);
     index.notes.unshift(meta);
     if (source === 'user') index.lastNoteId = id;
     await writeIndex(index);
     broadcast({ type: 'notesChanged', notes: sorted(index) });
-    return { ...meta, path: file, markdown };
+    return { ...meta, path: target, markdown };
   }
   async function openLast(index: NoteIndex): Promise<Note> {
     for (const id of new Set([index.lastNoteId, ...sorted(index).map((n) => n.id)])) {
@@ -115,19 +265,37 @@ export function activate(ctx: finch.MiniToolContext): void {
     }
     return createNote(index, 'user', blankNote());
   }
+  /** Write a note's Markdown, keeping its file name in step with its title. */
+  async function writeNote(index: NoteIndex, meta: NoteMeta, markdown: string): Promise<string> {
+    await ensureRoot();
+    const name = uniqueFileName(index.notes, fileNameFor(titleOf(markdown), untitledFile()), meta.id);
+    const target = path.join(notesRoot, name);
+    const previous = meta.file ? fileOf(meta) : '';
+    await atomicWrite(target, markdown);
+    // Writing the new name first and unlinking the old one afterwards never
+    // leaves a moment where the note has no file. `sameFile` covers a rename
+    // that only changes letter case on a case-insensitive disk.
+    if (previous && previous !== target && !(await sameFile(previous, target))) {
+      await rm(previous, { force: true });
+    }
+    meta.file = name;
+    meta.title = titleOf(markdown);
+    meta.updatedAt = Math.max(Date.now(), meta.updatedAt + 1);
+    return target;
+  }
   async function persist(save: PendingSave): Promise<void> {
     const { owner, id, sequence, markdown } = save;
     try {
       const index = await readIndex();
       const meta = index.notes.find((n) => n.id === id);
       if (!meta) throw new Error('Note not found');
-      await atomicWrite(pathFor(id), markdown);
-      meta.title = titleOf(markdown);
-      meta.updatedAt = Math.max(Date.now(), meta.updatedAt + 1);
+      const target = await writeNote(index, meta, markdown);
       await writeIndex(index);
-      send(owner, { type: 'saved', id, sequence, note: meta });
+      // `path` rides along: renaming the file on a title change must not leave
+      // the page quoting a path that no longer exists.
+      send(owner, { type: 'saved', id, sequence, note: { ...meta, path: target } });
       for (const state of panels.values()) {
-        if (state !== owner && state.id === id) send(state, { type: 'noteUpdated', note: { ...meta, path: pathFor(id), markdown } });
+        if (state !== owner && state.id === id) send(state, { type: 'noteUpdated', note: { ...meta, path: target, markdown } });
       }
       broadcast({ type: 'notesChanged', notes: sorted(index) });
     } catch (error) {
@@ -168,7 +336,9 @@ export function activate(ctx: finch.MiniToolContext): void {
   }
   async function showNote(state: PanelState, type: string, id?: unknown): Promise<void> {
     await flushSaves();
+    await prepare();
     const index = await readIndex();
+    if (type !== 'newNote') await syncFolder(index);
     let note: Note | undefined;
     if (type === 'newNote') note = await createNote(index, 'user', blankNote());
     else if (type === 'openNote') note = await readNote(index, id);
@@ -194,9 +364,11 @@ export function activate(ctx: finch.MiniToolContext): void {
   async function deleteNote(state: PanelState, id: unknown): Promise<void> {
     if (typeof id !== 'string' || !noteId.test(id)) throw new Error('Note not found');
     await flushSaves();
+    await prepare();
     const index = await readIndex();
-    if (!index.notes.some((note) => note.id === id)) throw new Error('Note not found');
-    await rm(pathFor(id), { force: true });
+    const meta = index.notes.find((note) => note.id === id);
+    if (!meta) throw new Error('Note not found');
+    await rm(fileOf(meta), { force: true });
     index.notes = index.notes.filter((note) => note.id !== id);
     if (index.lastNoteId === id) index.lastNoteId = sorted(index)[0]?.id;
     await writeIndex(index);
@@ -222,6 +394,16 @@ export function activate(ctx: finch.MiniToolContext): void {
     // Everyone, sender included: the mark reflects what was written, not what
     // the click hoped for.
     broadcast({ type: 'notesChanged', notes: sorted(index) });
+  }
+  async function revealNote(state: PanelState, id: unknown): Promise<void> {
+    if (typeof id !== 'string' || !noteId.test(id)) throw new Error('Note not found');
+    await flushSaves();
+    await prepare();
+    const index = await readIndex();
+    const meta = index.notes.find((note) => note.id === id);
+    if (!meta) throw new Error('Note not found');
+    await reveal(fileOf(meta));
+    send(state, { type: 'revealed', id });
   }
   async function pasteImage(state: PanelState, message: Record<string, unknown>): Promise<void> {
     const { requestId, data, mimeType } = message;
@@ -267,6 +449,12 @@ export function activate(ctx: finch.MiniToolContext): void {
           return serial(() => setFavorite(message.id, message.fav)).catch((error: unknown) => {
             send(state, { type: 'error', message: detail(error) });
           });
+        case 'reveal':
+          // Showing the file in Finder is the point of a real folder: failure
+          // has to reach the row that asked, not disappear into a console.
+          return serial(() => revealNote(state, message.id)).catch((error: unknown) => {
+            send(state, { type: 'revealError', id: message.id, message: detail(error) });
+          });
         case 'deleteNote':
           // Return the job itself so a caller that awaits its message is
           // ordered after the deletion, exactly like the other handlers.
@@ -302,6 +490,28 @@ export function activate(ctx: finch.MiniToolContext): void {
     },
   }));
 
+  // The folder is the durable thing here, so the way in is a menu row that
+  // opens it — in the Toolcase card and in the session header alike. Guarded:
+  // a host without settings menus still gets a working notepad.
+  const settingsMenu = ctx.settingsMenu;
+  if (settingsMenu) ctx.subscriptions.push(settingsMenu.register({
+    async getMenu() {
+      const home = homedir();
+      const shown = notesRoot.startsWith(home) ? `~${notesRoot.slice(home.length)}` : notesRoot;
+      return [{
+        id: 'open-folder',
+        label: ctx.i18n.t('settings.openFolder') || 'Open notes folder',
+        description: shown,
+        iconName: 'folder-open',
+      }];
+    },
+    async execute(_context, itemId) {
+      if (itemId !== 'open-folder') return;
+      await ensureRoot();
+      await openFolder(notesRoot);
+    },
+  }));
+
   ctx.subscriptions.push(ctx.tools.register({
     name: 'notepad_note',
     title: 'Notepad',
@@ -328,7 +538,11 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
       const t = (key: string, fallback: string) => ctx.i18n.t(`tool.${key}`) || fallback;
       return serial(async () => {
         await flushSaves();
+        await prepare();
         const index = await readIndex();
+        // The folder is shared with other apps, so the AI sees what is on disk
+        // right now, not what was there when a panel last opened.
+        await syncFolder(index);
         const untitled = t('untitled', 'Untitled');
         switch (input.action) {
           case 'list': {
@@ -340,7 +554,7 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
             if (id === undefined) return response(t('empty', 'No notes yet.'));
             const note = await readNote(index, id);
             if (!note) return response(t('notFound', 'Note not found.'), true);
-            return response(`id: ${note.id}\nsource: ${note.source}\n\n${note.markdown}`);
+            return response(`id: ${note.id}\nfile: ${note.file}\nsource: ${note.source}\n\n${note.markdown}`);
           }
           case 'create': {
             if (typeof input.content !== 'string' || !input.content.trim()) return response(t('contentRequired', 'Markdown content is required.'), true);
@@ -361,18 +575,16 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
             const live = await readIndex();
             const meta = live.notes.find((note) => note.id === input.id);
             if (!meta) return response(t('notFound', 'Note not found.'), true);
-            const previous = await readFile(pathFor(meta.id), 'utf8').catch(() => '');
+            const previous = await readFile(meta.file ? fileOf(meta) : '', 'utf8').catch(() => '');
             const content = input.action === 'edit'
               ? input.content
               : `${previous.replace(/\s*$/, '')}\n\n${input.content.trim()}\n`;
-            await atomicWrite(pathFor(meta.id), content);
-            meta.title = titleOf(content);
-            meta.updatedAt = Math.max(Date.now(), meta.updatedAt + 1);
+            const path = await writeNote(live, meta, content);
             await writeIndex(live);
             // Let an open editor show the new text straight away.
             for (const state of panels.values()) {
               if (!state.ready || state.id !== meta.id) continue;
-              send(state, { type: 'noteUpdated', note: { ...meta, path: pathFor(meta.id), markdown: content } });
+              send(state, { type: 'noteUpdated', note: { ...meta, path, markdown: content } });
             }
             broadcast({ type: 'notesChanged', notes: sorted(live) });
             const key = input.action === 'edit' ? 'updated' : 'appended';

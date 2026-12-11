@@ -322,12 +322,12 @@ button:focus-visible,
   white-space: nowrap;
 }
 .note-row-time { display: block; font-size: 10.5px; color: var(--np-text-3); white-space: nowrap; }
-/* Hovering a row trades the timestamp for the delete action, in the same
-   spot — nothing shifts, and the destructive target is only there when the
-   pointer is already on that row. */
+/* Hovering a row trades the timestamp for the row actions, in the same
+   spot — nothing shifts, and the targets (reveal, delete) are only there
+   when the pointer is already on that row. */
+.note-row-reveal,
 .note-row-delete {
   position: absolute;
-  right: 6px;
   top: 50%;
   transform: translateY(-50%);
   display: none;
@@ -341,6 +341,9 @@ button:focus-visible,
   color: var(--np-text-3);
   cursor: pointer;
 }
+.note-row-delete { right: 6px; }
+/* Two icons, 2px apart, ending at the same place the trash alone used to. */
+.note-row-reveal { right: 30px; }
 /* The timestamp gives way to the delete action in the same spot, so nothing
    shifts. `focus-visible` (not `focus-within`) keeps the time readable for
    the active row — the drawer focuses it on open, and that focus is not a
@@ -348,11 +351,17 @@ button:focus-visible,
    swaps them, because a focused hidden button would be unusable. */
 .note-row:hover .note-row-time,
 .note-row:focus-visible .note-row-time,
-.note-row:has(.note-row-delete:focus-visible) .note-row-time { visibility: hidden; }
+.note-row:has(.note-row-delete:focus-visible) .note-row-time,
+.note-row:has(.note-row-reveal:focus-visible) .note-row-time { visibility: hidden; }
 .note-row:hover .note-row-delete,
 .note-row:focus-visible .note-row-delete,
 .note-row:has(.note-row-delete:focus-visible) .note-row-delete { display: grid; }
+.note-row:hover .note-row-reveal,
+.note-row:focus-visible .note-row-reveal,
+.note-row:has(.note-row-reveal:focus-visible) .note-row-reveal { display: grid; }
+.note-row-reveal:hover,
 .note-row-delete:hover { background: var(--np-hover); color: var(--np-text); }
+.note-row-reveal svg,
 .note-row-delete svg { width: 14px; height: 14px; }
 /* Second step of the delete, in the same spot and with no dialog: the trash
    becomes a short text button. Leaving the row puts the trash back. */
@@ -377,7 +386,8 @@ button:focus-visible,
 }
 .note-row-confirm:hover { background: var(--np-danger); color: #fff; }
 .note-row.confirming .note-row-time { visibility: hidden; }
-.note-row.confirming .note-row-delete { display: none; }
+.note-row.confirming .note-row-delete,
+.note-row.confirming .note-row-reveal { display: none; }
 .note-row.confirming .note-row-confirm { display: flex; }
 
 /* The left slot is one fixed 16px cell: a note reads with a file icon, and

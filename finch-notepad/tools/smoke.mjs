@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { activate } from '../dist/index.js';
+import { basename, join } from 'node:path';
+import { activate, openFolderCommand, revealCommand } from '../dist/index.js';
 
-const storagePath = await mkdtemp(join(tmpdir(), 'finch-notepad-test-'));
+// Notes live in `~/Documents/Finch Notepad` on purpose, so the test moves HOME
+// instead of pointing production code at a special test path.
+const home = await mkdtemp(join(tmpdir(), 'finch-notepad-home-'));
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+const notesRoot = join(home, 'Documents', 'Finch Notepad');
+const storagePath = join(home, 'extension-data');
+await mkdir(storagePath, { recursive: true });
 let openPanel, execute, composerAction, panelsOpened = 0, lastCreateOptions;
 const disposable = () => ({ dispose() {} });
 activate({
@@ -13,6 +20,7 @@ activate({
   ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
     async createPanel(options) { panelsOpened++; lastCreateOptions = options; return { id: 'composer-panel', payload: options?.payload }; } },
   tools: { register(tool) { execute = tool.execute; return disposable(); } },
+  settingsMenu: { register() { return Object.assign(disposable(), { notifyUpdate() {} }); } },
   composerActions: { register(id, provider) { composerAction = { id, provider }; return Object.assign(disposable(), { notifyUpdate() {} }); } },
 });
 function panel(id, payload) {
@@ -30,6 +38,11 @@ function panel(id, payload) {
 try {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(manifest.finch.contributes.appPanel.instanceMode, 'multiple', 'Notepad panels open side by side');
+  // The folder is real, so the tool has to ask for the two permissions that
+  // make it real: writing outside app storage, and handing a file to Finder.
+  assert.equal(manifest.finch.permissions.filesystem, 'readwrite');
+  assert.equal(manifest.finch.permissions.shell, true);
+  assert.equal(manifest.finch.contributes.settingsMenu.icon, 'settings');
   const a = panel('app-view'), b = panel('session-panel');
   await Promise.all([a.send('ready'), b.send('ready')]);
   const first = a.last('note').note;
@@ -46,7 +59,11 @@ try {
   // can put the caret below the heading.
   assert.equal(second.markdown, '# Untitled note\n\n');
   assert.equal(a.last('note').fresh, true);
-  assert.equal(await readFile(first.path, 'utf8'), markdown);
+  // The heading is the title, and the title is the file name — so a blank note
+  // is `Untitled note.md` and saving "# First" renames it to `First.md`.
+  assert.equal(basename(first.path), 'Untitled note.md');
+  assert.equal(await readFile(join(notesRoot, 'First.md'), 'utf8'), markdown);
+  assert.equal(a.last('saved').note.path, join(notesRoot, 'First.md'), 'The saved reply carries the new path');
   assert.equal(b.last('noteUpdated').note.markdown, markdown);
   assert.equal(a.last('saved').sequence, 2);
   await execute({ action: 'create', content: '# Assistant memo' });
@@ -107,12 +124,13 @@ try {
   // refresh; append keeps what was there.
   const edited = await execute({ action: 'edit', id: first.id, content: '# Edited\n\nbody' });
   assert.equal(edited.isError, false);
-  assert.equal(await readFile(first.path, 'utf8'), '# Edited\n\nbody');
+  assert.equal(await readFile(join(notesRoot, 'Edited.md'), 'utf8'), '# Edited\n\nbody');
+  assert.equal((await readdir(notesRoot)).includes('First.md'), false, 'Renaming the note removes the old file');
   assert.equal(fresh.last('noteUpdated').note.markdown, '# Edited\n\nbody');
   assert.equal(fresh.last('noteUpdated').note.title, 'Edited');
   assert.equal(a.last('notesChanged').notes.find((n) => n.id === first.id).title, 'Edited');
   await execute({ action: 'append', id: first.id, content: '- more' });
-  assert.equal(await readFile(first.path, 'utf8'), '# Edited\n\nbody\n\n- more\n');
+  assert.equal(await readFile(join(notesRoot, 'Edited.md'), 'utf8'), '# Edited\n\nbody\n\n- more\n');
   assert.equal((await execute({ action: 'edit', id: 'not-a-note', content: 'x' })).isError, true);
   assert.equal((await execute({ action: 'edit', id: first.id })).isError, true);
   assert.equal((await execute({ action: 'append', id: first.id, content: '   ' })).isError, true);
@@ -130,7 +148,71 @@ try {
   await composerAction.provider.onClick({}, {});
   assert.equal(panelsOpened, 1, 'Composer button opens the panel directly, without a menu');
   assert.equal(lastCreateOptions.instanceMode, 'single', 'The Composer button reuses the panel; side-by-side comes from the launcher');
-  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry.');
+
+  // ---- File names are the titles ------------------------------------------------
+  const slashed = panel('slashed');
+  await slashed.send('ready');
+  await slashed.send('newNote');
+  const squash = slashed.last('note').note;
+  slashed.send('save', { id: squash.id, sequence: 1, markdown: '# 周会/要点: 2026\n\n正文' });
+  await slashed.send('newNote');
+  assert.equal(basename(slashed.last('saved').note.path), '周会 要点 2026.md',
+    'Characters a filesystem rejects become spaces');
+  const twin = slashed.last('note').note;
+  slashed.send('save', { id: twin.id, sequence: 1, markdown: '# 周会/要点: 2026\n\n另一个' });
+  await slashed.send('newNote');
+  assert.equal(basename(slashed.last('saved').note.path), '周会 要点 2026-2.md', 'Two notes never share a file');
+  assert.equal((await execute({ action: 'read' })).content[0].text.includes('file: '), true,
+    'The AI sees which file a note lives in');
+
+  // ---- The folder is shared with Finder ----------------------------------------
+  await writeFile(join(notesRoot, '外部笔记.md'), '# 外部笔记\n\n从 Finder 新建的\n');
+  await slashed.send('resume');
+  const imported = slashed.last('note').notes.find((n) => n.title === '外部笔记');
+  assert.ok(imported, 'A Markdown file dropped into the folder becomes a note');
+  assert.equal(imported.source, 'user', 'Imported files count as the user\'s');
+  await rm(join(notesRoot, '外部笔记.md'));
+  await slashed.send('resume');
+  assert.equal(slashed.last('note').notes.some((n) => n.title === '外部笔记'), false,
+    'Deleting the file in Finder removes the row');
+
+  // ---- Reveal in Finder ---------------------------------------------------------
+  assert.deepEqual(revealCommand('/tmp/a.md', 'darwin'), { command: 'open', args: ['-R', '/tmp/a.md'] });
+  assert.deepEqual(revealCommand('/tmp/a.md', 'win32'), { command: 'explorer.exe', args: ['/select,', '/tmp/a.md'] });
+  assert.deepEqual(revealCommand('/tmp/a.md', 'linux'), { command: 'xdg-open', args: ['/tmp'] });
+  assert.deepEqual(openFolderCommand('/tmp/notes', 'darwin'), { command: 'open', args: ['/tmp/notes'] });
+  await slashed.send('reveal', { id: 'not-a-note' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(slashed.last('revealError').id, 'not-a-note', 'A failed jump is reported, not swallowed');
+
+  // ---- Upgrading from the old private layout ------------------------------------
+  const legacyHome = await mkdtemp(join(tmpdir(), 'finch-notepad-legacy-'));
+  const legacyStorage = join(legacyHome, 'extension-data');
+  const legacyId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  await mkdir(join(legacyStorage, 'notes'), { recursive: true });
+  await writeFile(join(legacyStorage, 'notes', `${legacyId}.md`), '# 旧记事\n\n老内容\n');
+  await writeFile(join(legacyStorage, 'notes.json'), JSON.stringify({
+    notes: [{ id: legacyId, title: '旧记事', source: 'user', createdAt: 1, updatedAt: 1 }],
+    lastNoteId: legacyId,
+  }));
+  process.env.HOME = legacyHome;
+  process.env.USERPROFILE = legacyHome;
+  activate({
+    storagePath: legacyStorage, subscriptions: [], i18n: { t: () => '' },
+    app: { getInfo: async () => ({ assistantName: 'Paia' }) },
+    ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
+      async createPanel() { return { id: 'legacy-panel' }; } },
+    tools: { register() { return disposable(); } },
+    settingsMenu: { register() { return disposable(); } },
+    composerActions: { register() { return disposable(); } },
+  });
+  const upgraded = panel('upgraded');
+  await upgraded.send('ready');
+  assert.equal(upgraded.last('note').note.markdown, '# 旧记事\n\n老内容\n');
+  assert.equal(await readFile(join(legacyHome, 'Documents', 'Finch Notepad', '旧记事.md'), 'utf8'),
+    '# 旧记事\n\n老内容\n', 'Old uuid files are moved out under their title');
+  await assert.rejects(readdir(join(legacyStorage, 'notes')), 'The legacy folder is cleaned up');
+  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry, titled files, folder sync, reveal, legacy migration.');
 } finally {
   // The debounced save queue can still be flushing when the test ends; a
   // retrying rm avoids a flaky ENOTEMPTY without hiding real failures.

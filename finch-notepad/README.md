@@ -10,6 +10,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 - **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By Finch** tab, separate from yours), read them, and edit or append to them — an open editor refreshes itself unless you are mid-typing.
 - **Favorites.** Every row leads with a file icon; hover it and the same spot turns into a bookmark. Click to favorite — the bookmark fills in and stays. The folder-bookmark button in the toolbar lists your favorites so you can jump straight to one.
 - **Inter for the prose.** The editor's body text is set in Inter (Latin subset, bundled with the tool, SIL Open Font License); Chinese falls back to your system font.
+- **Notes are real files.** Every note is a Markdown file named after its title — `周会要点.md`, `Release plan.md` — inside `~/Documents/Finch Notepad`. Rename the first line and the file follows. Hover a row and the folder button hands that file to Finder (Explorer on Windows) so you can keep it, sync it, or edit it in any editor; files you add, change or delete there turn up in the list on the next open.
 - **Side by side.** Panels are independent instances: open Notepad more than once and each one keeps its own note, with the tab labelled by that note's name.
 
 Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fresh chat draft; in the right-side panel it goes into the current draft. Nothing is sent automatically.
@@ -39,6 +40,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - **收藏。** 每行最左侧是一个文件图标，鼠标移上去同一个位置变成书签，点一下即收藏，书签变黄并常驻。工具栏的书签夹按钮会列出所有收藏，点一条直接跳过去。
 - **正文用 Inter。** 编辑器正文是随包发布的 Inter（拉丁子集，SIL Open Font License），中文仍回落到系统字体。
 - **可以并排多开。** 面板实例彼此独立：从面板启动器再打开一次记事本，两边各看各的记事，标签名就是那条记事的标题。
+- **记事就是文件。** 每条记事都是按标题命名的 Markdown 文件 —— `周会要点.md`、`Release plan.md` —— 放在 `~/Documents/Finch Notepad` 里。改第一行标题，文件名跟着改。鼠标移到列表某行，文件夹按钮会把这支文件交给访达（Windows 上是资源管理器）定位，方便你自己收着、同步或换别的编辑器改；你在这个目录里新建、修改、删除的文件，下次打开列表就会同步。
 
 记事以 Markdown 文件保存在本地。
 
