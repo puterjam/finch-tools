@@ -435,20 +435,24 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
     const gutter = scroller.querySelector(':scope > .cm-gutters');
     const line = content.querySelector(':scope > .cm-line');
     const style = getComputedStyle(content);
+    const linePad = parseFloat(getComputedStyle(root).getPropertyValue('--note-line-pad')) || 0;
     return {
       left: line.getBoundingClientRect().left - gutter.getBoundingClientRect().right,
       right: scroller.getBoundingClientRect().right - line.getBoundingClientRect().right,
       padLeft: parseFloat(style.paddingLeft),
       padRight: parseFloat(style.paddingRight),
+      // What a plain paragraph sees: content padding plus the line box's own
+      // inline padding. (List lines add their own indent on top, by design.)
+      visible: parseFloat(style.paddingLeft) + linePad,
       ai: !!root.querySelector('.cm-ai-gutter, .cm-ai-hint-line'),
     };
   });
   for (const width of [300, 560, 1100]) {
     await page.setViewportSize({ width, height: 600 });
-    const { left, right, padLeft, padRight, ai } = await layout();
+    const { left, right, padLeft, padRight, visible, ai } = await layout();
     assert.ok(Math.abs(padLeft - padRight) < 0.5, `Uneven padding at ${width}px: ${padLeft} / ${padRight}`);
     assert.ok(Math.abs(left - right) < 1, `Uneven margins at ${width}px: ${left} / ${right}`);
-    assert.ok(left >= 30 && left <= 44, `Inset out of range at ${width}px: ${left}`);
+    assert.ok(Math.abs(visible - 18) < 0.5, `The visible inset is ${visible}px, not 18px`);
     assert.equal(ai, false);
   }
   const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });

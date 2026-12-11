@@ -145,12 +145,12 @@ button:focus-visible,
 .editor > .cm-editor .cm-content { font-weight: 500; }
 .editor > .cm-editor {
   height: 100%;
-  /* One inset, measured from what the reader can see: the space between the
-     numbers and the text equals the space between the text and the pane's
-     right edge. The gutter is chrome, not margin, so it does not count toward
-     the left inset — subtracting it left 4px of air against 32px on the
-     other side, which read as a text block shoved into the numbers. */
-  --note-inset: clamp(2rem, 5vw, 2.5rem);
+  /* The air the reader sees beside the text, on both sides. The gutter is
+     chrome, not margin, so it does not count toward the left inset; the line
+     box contributes `--note-line-pad` of the total, so the content's own
+     padding is what is left over. */
+  --note-inset: 18px;
+  --note-line-pad: 4px;
   --note-gutter: 1.75rem;
 }
 .editor > .cm-editor > .cm-scroller > .cm-gutters {
@@ -181,9 +181,10 @@ button:focus-visible,
   width: auto;
   max-width: none;
   margin-inline: 0;
-  /* Same padding on both sides: the text sits one inset away from the numbers
-     and one inset away from the pane's right edge. */
-  padding-inline: var(--note-inset);
+  /* Same padding on both sides; the line box adds its own inset, so the two
+     together are exactly `--note-inset` from the numbers and from the pane's
+     right edge. */
+  padding-inline: calc(var(--note-inset) - var(--note-line-pad));
   padding-block: 1.5rem;
 }
 .cm-note-task-box {

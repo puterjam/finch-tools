@@ -447,7 +447,9 @@ const finchTheme = EditorView.theme({
   // horizontal padding, and the table cell's embedded editor is untouched
   // because its lines are not direct children of this `.cm-content`.
   '.cm-content > .cm-line': {
-    paddingInline: '4px',
+    // Shares the notepad's inset token so the visible margin (content padding
+    // plus this) can never drift from `--note-inset` in notepad.css.
+    paddingInline: 'var(--note-line-pad, 4px)',
   },
   // The table package leaves a source-line box before its block widget and
   // owns the matching gutter layout, so collapse that package-specific box.
