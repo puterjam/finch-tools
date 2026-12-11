@@ -1,6 +1,7 @@
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Prec, type EditorState, type Range } from '@codemirror/state';
+import type { SyntaxNode } from '@lezer/common';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type ViewUpdate } from '@codemirror/view';
 
 export function taskCopy(key: 'list' | 'toggle'): string {
@@ -69,6 +70,19 @@ interface TaskHit {
   state: TaskState;
 }
 
+/** A marker that opens the line on its own: `[ ] buy milk`, no list dash. */
+const BARE_TASK = /^[\t ]{0,4}\[([ xX-])\](?=[\t ]|$)/;
+
+/** True inside a fenced/indented code block, where `[ ]` is literal. */
+function insideCode(state: EditorState, pos: number): boolean {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+  while (node) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
+    node = node.parent;
+  }
+  return false;
+}
+
 function collectTasks(view: EditorView): TaskHit[] {
   const hits: TaskHit[] = [];
   const seen = new Set<number>();
@@ -108,6 +122,20 @@ function collectTasks(view: EditorView): TaskHit[] {
       push({ start, markerFrom: ref.from, markerTo: ref.to, textTo: Math.max(task.to, ref.to), state });
     } });
   }
+  // Bare markers: quick notes are often written as `[ ] something` without
+  // turning the line into a Markdown list, so accept that shape too.
+  for (const range of view.visibleRanges) {
+    const first = view.state.doc.lineAt(range.from).number;
+    const last = view.state.doc.lineAt(range.to).number;
+    for (let number = first; number <= last; number++) {
+      const line = view.state.doc.line(number);
+      const match = BARE_TASK.exec(line.text);
+      if (!match) continue;
+      const markerFrom = line.from + match[0].length - 3;
+      if (seen.has(markerFrom) || insideCode(view.state, markerFrom)) continue;
+      push({ start: markerFrom, markerFrom, markerTo: markerFrom + 3, textTo: line.to, state: stateOf(match[1].toLowerCase()) });
+    }
+  }
   return hits;
 }
 
@@ -144,7 +172,7 @@ export function hasTaskCheckboxAt(view: EditorView, pos: number): boolean {
   return view.plugin(taskWidgets)?.ranges.starts.has(pos) ?? false;
 }
 
-interface LineTask { markerFrom?: number; markerTo?: number; emptyStart?: number }
+interface LineTask { markerFrom?: number; markerTo?: number; emptyStart?: number; bare?: boolean }
 
 function taskOnLine(state: EditorState, pos: number): LineTask {
   const line = state.doc.lineAt(pos);
@@ -168,6 +196,13 @@ function taskOnLine(state: EditorState, pos: number): LineTask {
     // after a real ListMark, not inside a fence or ordinary prose.
     if (/^[\t ]\[[ xX-]\][\t ]*$/.test(rest)) found.emptyStart = ref.from;
   } });
+  if (found.markerFrom !== undefined) return found;
+  const bare = BARE_TASK.exec(line.text);
+  if (!bare || insideCode(state, line.from)) return found;
+  found.markerFrom = line.from + bare[0].length - 3;
+  found.markerTo = found.markerFrom + 3;
+  found.bare = true;
+  if (/^\[[ xX-]\][\t ]*$/.test(line.text)) found.emptyStart = found.markerFrom;
   return found;
 }
 
@@ -176,12 +211,23 @@ function continueTask(view: EditorView): boolean {
   const cursor = state.selection.main;
   if (!cursor.empty || state.selection.ranges.length !== 1 || state.readOnly) return false;
   const line = state.doc.lineAt(cursor.head);
-  const { markerFrom, markerTo, emptyStart } = taskOnLine(state, cursor.head);
+  const { markerFrom, markerTo, emptyStart, bare } = taskOnLine(state, cursor.head);
   if (emptyStart !== undefined && cursor.head >= emptyStart) {
     view.dispatch({ changes: { from: emptyStart, to: line.to }, selection: { anchor: emptyStart }, userEvent: 'input' });
     return true;
   }
   if (markerFrom === undefined || markerTo === undefined || cursor.head <= markerTo) return false;
+  if (bare) {
+    // No list markup to continue, so open the next line with the same shape.
+    const insert = `\n[ ] `;
+    view.dispatch({
+      changes: { from: cursor.head, insert },
+      selection: { anchor: cursor.head + insert.length },
+      scrollIntoView: true,
+      userEvent: 'input',
+    });
+    return true;
+  }
   return insertNewlineContinueMarkup({ state, dispatch(tr) {
     const pos = tr.newSelection.main.head;
     const prefix = tr.newDoc.sliceString(tr.newDoc.lineAt(pos).from, pos);

@@ -84,7 +84,7 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: image, bubbles: true, cancelable: true }));
   });
   await page.waitForFunction(() => window.events.some((m) => m.type === 'save' && m.id === 'two' && m.markdown.includes('![Pasted image](')));
-  await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n- [-] Cancelled task\n\n```md\n- [ ] Text in code\n```\n\n'));
+  await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n- [-] Cancelled task\n[ ] Bare task\n[x] Bare done\n\n```md\n- [ ] Text in code\n[ ] Bare in code\n```\n\n'));
   // Measure the text box, not the container: the container can look balanced
   // while the reading column is flush against the numbers on one side.
   const layout = () => page.locator('#editor > .cm-editor').evaluate((root) => {
@@ -105,7 +105,7 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   }
   const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });
   await boxes.nth(2).waitFor();
-  assert.equal(await boxes.count(), 4, 'Fenced code must stay literal');
+  assert.equal(await boxes.count(), 6, 'Fenced code must stay literal');
   assert.equal(await boxes.nth(1).isChecked(), true);
   assert.equal(await page.locator('.cm-line:has(.cm-note-task-box) .cm-md-bullet').count(), 0);
   assert.equal(await boxes.nth(2).isChecked(), false, 'Nested item has its own status');
@@ -124,7 +124,18 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[-\] Cancelled task/m);
   await page.keyboard.press('ControlOrMeta+Enter');
   assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[ \] Cancelled task/m);
-  const firstCheckbox = boxes.first();
+  // Bare `[ ] text` (no list dash) is a task too, and stays literal in code.
+assert.equal(await boxes.nth(4).isChecked(), false);
+assert.equal(await boxes.nth(5).isChecked(), true, 'Bare [x] is recognised');
+await boxes.nth(4).click();
+assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^\[x\] Bare task$/m);
+await page.getByText('Bare task', { exact: true }).click();
+await page.keyboard.press('End');
+await page.keyboard.press('Enter');
+assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^\[x\] Bare task\n\[ \] $/m);
+await page.keyboard.press('Enter');
+assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^\[x\] Bare task\n$/m);
+const firstCheckbox = boxes.first();
   await firstCheckbox.click();
   assert.equal(await firstCheckbox.isChecked(), true);
   const firstTask = page.locator('.cm-note-task-completed').getByText('First task');
@@ -151,7 +162,7 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   await page.getByRole('option', { name: /Task list/ }).click();
   const lastSave = () => page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown);
   await page.waitForFunction(() => /\n- \[ \] $/.test(window.events.findLast((m) => m.type === 'save').markdown));
-  assert.equal(await boxes.count(), 5, 'A new empty task already shows a checkbox');
+  assert.equal(await boxes.count(), 7, 'A new empty task already shows a checkbox');
   await page.keyboard.type('One more');
   await page.keyboard.press('ControlOrMeta+Enter');
   assert.match(await lastSave(), /\n- \[x\] One more$/);
