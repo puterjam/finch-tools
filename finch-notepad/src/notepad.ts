@@ -7,7 +7,7 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '{name} 创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteFailed: '删除失败，可重试', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteTitle: '删除这条记事？', deleteFailed: '删除失败，可重试', cancel: '取消', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
   en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteTitle: 'Delete this note?', deleteFailed: 'Could not delete — try again', cancel: 'Cancel', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
 };
 let lang: keyof typeof copy = 'zh';
