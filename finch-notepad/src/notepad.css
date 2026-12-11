@@ -83,9 +83,19 @@ body {
 .save-status { color: var(--np-text-3); font-size: 11px; white-space: nowrap; }
 
 .editor { flex: 1; min-height: 0; overflow: hidden; }
-.editor > .cm-editor { height: 100%; --note-inset: clamp(1.5rem, 2.6vw, 2rem); }
-/* Line numbers live inside the left margin; the right margin mirrors it. */
-.editor > .cm-editor > .cm-scroller > .cm-gutters { flex: 0 0 var(--note-inset); min-width: 0; }
+.editor > .cm-editor {
+  height: 100%;
+  /* The line numbers sit inside the left margin, so the right side has to
+     carry the same total: gutter + text pad. Text then starts and ends the
+     same distance from the pane edge, at every width. */
+  --note-gutter: clamp(1.25rem, 3vw, 1.75rem);
+  --note-pad-left: 0.625rem;
+  --note-pad-right: calc(var(--note-gutter) + var(--note-pad-left));
+}
+.editor > .cm-editor > .cm-scroller > .cm-gutters {
+  flex: 0 0 var(--note-gutter);
+  min-width: var(--note-gutter);
+}
 .editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers { width: 100%; min-width: 0; }
 .editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers .cm-gutterElement {
   min-width: 0;
@@ -93,11 +103,15 @@ body {
   text-align: end;
   font-family: var(--finch-font-mono, ui-monospace, monospace);
 }
+/* Full-width column, never the writing editor's centred 50rem measure: the
+   pane is narrow, so a fixed measure would leave one side flush and the
+   other padded. Symmetry comes from padding, not from centring. */
 .editor > .cm-editor > .cm-scroller > .cm-content {
   flex: 1 1 0%;
   width: auto;
   max-width: none;
-  margin-inline: 0 var(--note-inset);
+  margin-inline: 0;
+  padding-inline: var(--note-pad-left) var(--note-pad-right);
   padding-block: 1.5rem;
 }
 .cm-note-task-box {
@@ -110,6 +124,10 @@ body {
   cursor: pointer;
 }
 .cm-note-task-completed { color: var(--np-text-2); text-decoration: line-through; }
+/* `[-]`: no longer planned. Still a task, but visibly set aside — dashed
+   strike and a third-tone box, never a second "done" look. */
+.cm-note-task-cancelled { color: var(--np-text-3); text-decoration: line-through; text-decoration-style: dashed; }
+.cm-note-task-box:indeterminate { accent-color: var(--np-text-3); }
 
 /* ---- Drawer (notes list) ---- */
 .drawer-backdrop {

@@ -1,7 +1,6 @@
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Prec, type EditorState, type Range } from '@codemirror/state';
-import type { SyntaxNode } from '@lezer/common';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type ViewUpdate } from '@codemirror/view';
 
 export function taskCopy(key: 'list' | 'toggle'): string {
@@ -10,25 +9,40 @@ export function taskCopy(key: 'list' | 'toggle'): string {
   return chinese ? '切换待办完成状态' : 'Toggle task completion';
 }
 
-function toggleMarker(view: EditorView, from: number): boolean {
+type TaskState = 'open' | 'done' | 'cancelled';
+
+const stateOf = (ch: string): TaskState => (ch === '-' ? 'cancelled' : ch === ' ' ? 'open' : 'done');
+const markOf = (state: TaskState): string => (state === 'cancelled' ? '-' : state === 'done' ? 'x' : ' ');
+
+function setState(view: EditorView, from: number, next: TaskState): boolean {
   const marker = view.state.sliceDoc(from, from + 3);
-  if (view.state.readOnly || !/^\[[ xX]\]$/.test(marker)) return false;
-  view.dispatch({ changes: { from: from + 1, to: from + 2, insert: marker[1] === ' ' ? 'x' : ' ' }, userEvent: 'input.task' });
+  if (view.state.readOnly || !/^\[[ xX-]\]$/.test(marker)) return false;
+  view.dispatch({ changes: { from: from + 1, to: from + 2, insert: markOf(next) }, userEvent: 'input.task' });
   return true;
 }
 
+/** Clicking cycles open ↔ done; a cancelled task reopens on click. */
+const nextOnClick = (state: TaskState): TaskState => (state === 'open' ? 'done' : 'open');
+/** Mod-Enter cycles all three, so `[-]` is reachable without typing it. */
+const nextOnCycle = (state: TaskState): TaskState =>
+  (state === 'open' ? 'done' : state === 'done' ? 'cancelled' : 'open');
+
 class TaskCheckbox extends WidgetType {
-  constructor(readonly checked: boolean, readonly markerOffset: number) { super(); }
+  constructor(readonly state: TaskState, readonly markerOffset: number) { super(); }
 
   eq(other: TaskCheckbox): boolean {
-    return this.checked === other.checked && this.markerOffset === other.markerOffset;
+    return this.state === other.state && this.markerOffset === other.markerOffset;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.className = 'cm-note-task-box';
-    box.checked = this.checked;
+    box.dataset.taskState = this.state;
+    box.checked = this.state === 'done';
+    // A cancelled task reads as "no longer planned": a dash inside the box,
+    // which is the native indeterminate glyph, not a second check mark.
+    box.indeterminate = this.state === 'cancelled';
     box.disabled = view.state.readOnly;
     box.setAttribute('aria-label', taskCopy('toggle'));
     // A pointer toggle should not steal the text caret. Keyboard activation
@@ -36,37 +50,82 @@ class TaskCheckbox extends WidgetType {
     box.addEventListener('mousedown', (event) => event.preventDefault());
     box.addEventListener('change', () => {
       const from = view.posAtDOM(box) + this.markerOffset;
-      if (!toggleMarker(view, from)) box.checked = this.checked;
+      if (!setState(view, from, nextOnClick(this.state))) {
+        box.checked = this.state === 'done';
+        box.indeterminate = this.state === 'cancelled';
+      }
     });
     return box;
   }
 }
 
+interface TaskHit {
+  /** Where the checkbox starts: the bullet/`-` of the list, else the marker. */
+  start: number;
+  markerFrom: number;
+  markerTo: number;
+  /** End of the task text, for the strike-through. */
+  textTo: number;
+  state: TaskState;
+}
+
+function collectTasks(view: EditorView): TaskHit[] {
+  const hits: TaskHit[] = [];
+  const seen = new Set<number>();
+  const tree = syntaxTree(view.state);
+  const push = (hit: TaskHit) => {
+    if (seen.has(hit.markerFrom)) return;
+    seen.add(hit.markerFrom);
+    hits.push(hit);
+  };
+  for (const range of view.visibleRanges) {
+    tree.iterate({ from: range.from, to: range.to, enter: (ref) => {
+      const line = view.state.doc.lineAt(ref.from);
+      const item = ref.node.parent;
+      if (ref.name === 'ListMark') {
+        // GFM only knows `[ ]` and `[x]`, so `- [-]` parses as a plain
+        // paragraph. Recognise it from a real ListMark instead — never from a
+        // regex over the raw line, which would also match inside a fence.
+        if (item?.name !== 'ListItem') return;
+        const rest = view.state.sliceDoc(ref.to, line.to);
+        const cancelled = /^[\t ]\[-\](?=[\t ]|$)/.exec(rest);
+        if (!cancelled) return;
+        const markerFrom = ref.to + cancelled[0].length - 3;
+        push({ start: ref.from, markerFrom, markerTo: markerFrom + 3, textTo: item.to, state: 'cancelled' });
+        return;
+      }
+      if (ref.name !== 'TaskMarker') return;
+      const task = item;
+      const listItem = task?.parent;
+      if (task?.name !== 'Task' || listItem?.name !== 'ListItem') return;
+      const itemMark = listItem.getChild('ListMark');
+      // In a bullet list the checkbox is the bullet. Ordered tasks keep their
+      // number, and neither quoting nor nesting indentation is lost.
+      const start = listItem.parent?.name === 'BulletList' && itemMark
+        && view.state.doc.lineAt(itemMark.from).number === line.number
+        ? itemMark.from : ref.from;
+      const state = stateOf(view.state.sliceDoc(ref.from + 1, ref.from + 2).toLowerCase());
+      push({ start, markerFrom: ref.from, markerTo: ref.to, textTo: Math.max(task.to, ref.to), state });
+    } });
+  }
+  return hits;
+}
+
 const completed = Decoration.mark({ class: 'cm-note-task-completed' });
+const cancelled = Decoration.mark({ class: 'cm-note-task-cancelled' });
+
 function decorate(view: EditorView) {
   const marks: Range<Decoration>[] = [];
   const checkboxes: Range<Decoration>[] = [];
-  const seen = new Set<number>();
   const starts = new Set<number>();
-  const tree = syntaxTree(view.state);
-  for (const range of view.visibleRanges) {
-    tree.iterate({ from: range.from, to: range.to, enter(ref) {
-      if (ref.name !== 'TaskMarker' || seen.has(ref.from)) return;
-      seen.add(ref.from);
-      const task = ref.node.parent;
-      const item = task?.parent;
-      if (task?.name !== 'Task' || item?.name !== 'ListItem') return;
-      const itemMark = item.getChild('ListMark');
-      // In a bullet list the checkbox is the bullet. Ordered tasks keep
-      // their number, and neither quoting nor nesting indentation is lost.
-      const start = item.parent?.name === 'BulletList' && itemMark
-        && view.state.doc.lineAt(itemMark.from).number === view.state.doc.lineAt(ref.from).number
-        ? itemMark.from : ref.from;
-      const checked = view.state.sliceDoc(ref.from + 1, ref.from + 2).toLowerCase() === 'x';
-      starts.add(start);
-      checkboxes.push(Decoration.replace({ widget: new TaskCheckbox(checked, ref.from - start) }).range(start, ref.to));
-      if (checked && ref.to < task.to) marks.push(completed.range(ref.to, task.to));
-    } });
+  for (const hit of collectTasks(view)) {
+    starts.add(hit.start);
+    checkboxes.push(Decoration.replace({
+      widget: new TaskCheckbox(hit.state, hit.markerFrom - hit.start),
+    }).range(hit.start, hit.markerTo));
+    if (hit.state !== 'open' && hit.markerTo < hit.textTo) {
+      marks.push((hit.state === 'cancelled' ? cancelled : completed).range(hit.markerTo, hit.textTo));
+    }
   }
   return { all: Decoration.set([...checkboxes, ...marks], true), atomic: Decoration.set(checkboxes, true), starts };
 }
@@ -85,21 +144,31 @@ export function hasTaskCheckboxAt(view: EditorView, pos: number): boolean {
   return view.plugin(taskWidgets)?.ranges.starts.has(pos) ?? false;
 }
 
-function taskOnLine(state: EditorState, pos: number) {
+interface LineTask { markerFrom?: number; markerTo?: number; emptyStart?: number }
+
+function taskOnLine(state: EditorState, pos: number): LineTask {
   const line = state.doc.lineAt(pos);
   const tree = ensureSyntaxTree(state, Math.min(state.doc.length, line.to + 1), 50) ?? syntaxTree(state);
-  let marker: SyntaxNode | undefined;
-  let emptyStart: number | undefined;
+  const found: LineTask = {};
   tree.iterate({ from: line.from, to: line.to, enter(ref) {
     if (ref.from < line.from || ref.to > line.to) return;
-    if (ref.name === 'TaskMarker') marker = ref.node;
-    // A marker without a trailing space may parse as a plain list. Accept
-    // it only after a real ListMark, not inside a fence or ordinary prose.
-    if (ref.name === 'ListMark' && /^[\t ]+\[[ xX]\][\t ]*$/.test(state.sliceDoc(ref.to, line.to))) {
-      emptyStart = ref.from;
+    if (ref.name === 'TaskMarker') {
+      found.markerFrom = ref.from;
+      found.markerTo = ref.to;
     }
+    if (ref.name !== 'ListMark') return;
+    const rest = state.sliceDoc(ref.to, line.to);
+    // Same recognition as the renderer: `[-]` after a real ListMark.
+    const cancelled = /^[\t ]\[-\](?=[\t ]|$)/.exec(rest);
+    if (cancelled) {
+      found.markerFrom = ref.to + cancelled[0].length - 3;
+      found.markerTo = found.markerFrom + 3;
+    }
+    // A marker with no task text may parse as a plain list. Accept it only
+    // after a real ListMark, not inside a fence or ordinary prose.
+    if (/^[\t ]\[[ xX-]\][\t ]*$/.test(rest)) found.emptyStart = ref.from;
   } });
-  return { marker, emptyStart };
+  return found;
 }
 
 function continueTask(view: EditorView): boolean {
@@ -107,12 +176,12 @@ function continueTask(view: EditorView): boolean {
   const cursor = state.selection.main;
   if (!cursor.empty || state.selection.ranges.length !== 1 || state.readOnly) return false;
   const line = state.doc.lineAt(cursor.head);
-  const { marker, emptyStart } = taskOnLine(state, cursor.head);
+  const { markerFrom, markerTo, emptyStart } = taskOnLine(state, cursor.head);
   if (emptyStart !== undefined && cursor.head >= emptyStart) {
     view.dispatch({ changes: { from: emptyStart, to: line.to }, selection: { anchor: emptyStart }, userEvent: 'input' });
     return true;
   }
-  if (!marker || cursor.head <= marker.to) return false;
+  if (markerFrom === undefined || markerTo === undefined || cursor.head <= markerTo) return false;
   return insertNewlineContinueMarkup({ state, dispatch(tr) {
     const pos = tr.newSelection.main.head;
     const prefix = tr.newDoc.sliceString(tr.newDoc.lineAt(pos).from, pos);
@@ -138,8 +207,10 @@ export const markdownTaskList = [
   Prec.high(keymap.of([
     { key: 'Enter', run: continueTask },
     { key: 'Mod-Enter', run: (view) => {
-      const { marker } = taskOnLine(view.state, view.state.selection.main.head);
-      return !!marker && toggleMarker(view, marker.from);
+      const { markerFrom } = taskOnLine(view.state, view.state.selection.main.head);
+      if (markerFrom === undefined) return false;
+      const state = stateOf(view.state.sliceDoc(markerFrom + 1, markerFrom + 2).toLowerCase());
+      return setState(view, markerFrom, nextOnCycle(state));
     } },
   ])),
 ];

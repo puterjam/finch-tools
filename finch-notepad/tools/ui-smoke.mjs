@@ -78,28 +78,46 @@ try {
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: image, bubbles: true, cancelable: true }));
   });
   await page.waitForFunction(() => window.events.some((m) => m.type === 'save' && m.id === 'two' && m.markdown.includes('![Pasted image](')));
-  await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n\n```md\n- [ ] Text in code\n```\n\n'));
+  await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n- [-] Cancelled task\n\n```md\n- [ ] Text in code\n```\n\n'));
+  // Measure the text box, not the container: the container can look balanced
+  // while the reading column is flush against the numbers on one side.
   const layout = () => page.locator('#editor > .cm-editor').evaluate((root) => {
     const scroller = root.querySelector(':scope > .cm-scroller');
     const content = scroller.querySelector(':scope > .cm-content');
+    const line = content.querySelector(':scope > .cm-line');
     const outer = scroller.getBoundingClientRect();
-    const inner = content.getBoundingClientRect();
-    return { left: inner.left - outer.left, right: outer.left + scroller.clientWidth - inner.right,
+    const inner = line.getBoundingClientRect();
+    return { left: inner.left - outer.left, right: outer.right - inner.right,
       ai: !!root.querySelector('.cm-ai-gutter, .cm-ai-hint-line') };
   });
   for (const width of [300, 560, 1100]) {
     await page.setViewportSize({ width, height: 600 });
     const { left, right, ai } = await layout();
     assert.ok(Math.abs(left - right) < 1, `Uneven at ${width}px: ${left} / ${right}`);
-    assert.ok(left >= 24 && left <= 32, `Inset out of range: ${left}`);
+    assert.ok(left >= 28 && left <= 40, `Inset out of range: ${left}`);
     assert.equal(ai, false);
   }
   const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });
   await boxes.nth(2).waitFor();
-  assert.equal(await boxes.count(), 3, 'Fenced code must stay literal');
+  assert.equal(await boxes.count(), 4, 'Fenced code must stay literal');
   assert.equal(await boxes.nth(1).isChecked(), true);
   assert.equal(await page.locator('.cm-line:has(.cm-note-task-box) .cm-md-bullet').count(), 0);
   assert.equal(await boxes.nth(2).isChecked(), false, 'Nested item has its own status');
+  // `[-]` is a third state: recognised as a task, dash in the box, dashed out.
+  const cancelBox = boxes.nth(3);
+  assert.equal(await cancelBox.isChecked(), false);
+  assert.equal(await cancelBox.evaluate((el) => el.indeterminate), true, '[-] renders the dash');
+  const cancelledText = page.locator('.cm-note-task-cancelled').getByText('Cancelled task');
+  assert.equal(await cancelledText.evaluate((el) => getComputedStyle(el).textDecorationStyle), 'dashed');
+  await cancelBox.click();
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[ \] Cancelled task/m);
+  await page.getByText('Cancelled task', { exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[x\] Cancelled task/m);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[-\] Cancelled task/m);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /^- \[ \] Cancelled task/m);
   const firstCheckbox = boxes.first();
   await firstCheckbox.click();
   assert.equal(await firstCheckbox.isChecked(), true);
@@ -127,7 +145,7 @@ try {
   await page.getByRole('option', { name: /Task list/ }).click();
   const lastSave = () => page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown);
   await page.waitForFunction(() => /\n- \[ \] $/.test(window.events.findLast((m) => m.type === 'save').markdown));
-  assert.equal(await boxes.count(), 4, 'A new empty task already shows a checkbox');
+  assert.equal(await boxes.count(), 5, 'A new empty task already shows a checkbox');
   await page.keyboard.type('One more');
   await page.keyboard.press('ControlOrMeta+Enter');
   assert.match(await lastSave(), /\n- \[x\] One more$/);
