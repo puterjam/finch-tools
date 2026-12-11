@@ -281,8 +281,8 @@ button:focus-visible,
 .app.docked > .drawer-backdrop { display: none; }
 .app.docked.list-off { grid-template-columns: minmax(0, 1fr); }
 .app.docked.list-off > .drawer { display: none; }
-/* Tabs and the close button share one row: no panel title, and the ✕ sits at
-   the right end of the filter bar. */
+/* Filter tabs only: no panel title, and no close button — the toolbar toggle
+   that opened the list is also what closes it. */
 .drawer-top {
   display: flex;
   align-items: center;
@@ -290,18 +290,6 @@ button:focus-visible,
   padding: 8px 10px 6px;
   border-bottom: 1px solid var(--np-border);
 }
-.drawer-close {
-  flex: 0 0 auto;
-  border: 0;
-  background: transparent;
-  color: var(--np-text-2);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--np-radius-sm);
-}
-.drawer-close:hover { background: var(--np-hover); color: var(--np-text); }
 /* Segmented creator filter: 全部 / 我的 / 由 <assistant> 创建. */
 .drawer-tabs {
   display: flex;

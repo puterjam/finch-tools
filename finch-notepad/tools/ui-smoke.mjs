@@ -129,11 +129,12 @@ try {
   // tab: a tab only appears when the list behind it has something to show.
   const allTab = page.getByRole('tab', { name: 'All' });
   await allTab.waitFor();
-  // The panel has no title bar: the filter tabs and the close button share one
-  // row, with ✕ at its right end.
+  // The panel has no title bar and no close button: the filter tabs are the
+  // whole top row — the toolbar toggle closes the list.
   assert.equal(await page.locator('#drawer header').count(), 0);
   assert.deepEqual(await page.locator('.drawer-top > *').evaluateAll((els) => els.map((el) => el.id)),
-    ['drawerTabs', 'drawerClose']);
+    ['drawerTabs']);
+  assert.equal(await page.locator('.drawer-top button:not([role="tab"])').count(), 0, 'No close button in the list');
   // Chrome is not text: the tabs, titles and timestamps must not be sweep-
   // selectable, while the editor keeps a real selection.
   assert.deepEqual(await page.evaluate(() => ({

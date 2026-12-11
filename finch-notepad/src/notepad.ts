@@ -22,7 +22,6 @@ const listButton = byId<HTMLButtonElement>('btnList');
 const newButton = byId<HTMLButtonElement>('btnNew');
 const drawer = byId('drawer');
 const backdrop = byId('drawerBackdrop');
-const drawerClose = byId<HTMLButtonElement>('drawerClose');
 const drawerList = byId('drawerList');
 const drawerTabs = byId('drawerTabs');
 const retry = byId<HTMLButtonElement>('retry');
@@ -120,7 +119,7 @@ function aria(element: HTMLElement, key: keyof typeof copy.en): void {
 function updateLabels(): void {
   document.documentElement.lang = locale;
   document.title = t('app');
-  label(listButton, 'list'); label(newButton, 'new'); label(drawerClose, 'close');
+  label(listButton, 'list'); label(newButton, 'new');
   label(favButton, 'favList');
   label(findButton, 'find');
   aria(editorRoot, 'editor');
@@ -556,7 +555,9 @@ function openDrawer(): void {
   drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = false;
   listButton.setAttribute('aria-expanded', 'true');
   renderList();
-  (drawerList.querySelector<HTMLElement>('.active, .note-row') ?? drawerClose).focus();
+  const focusTarget = drawerList.querySelector<HTMLElement>('.active, .note-row')
+    ?? drawerTabs.querySelector<HTMLElement>('[role="tab"]');
+  focusTarget?.focus();
 }
 function closeDrawer(restore: boolean): void {
   if (docked) {
@@ -766,7 +767,6 @@ newButton.addEventListener('click', () => {
 listButton.addEventListener('click', toggleList);
 favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
 findButton.addEventListener('click', () => openFind());
-drawerClose.addEventListener('click', () => closeDrawer(true));
 backdrop.addEventListener('click', () => closeDrawer(true));
 retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
 editorRoot.addEventListener('mouseup', offerQuote);
