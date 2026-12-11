@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { activate } from '../dist/index.js';
 
 const storagePath = await mkdtemp(join(tmpdir(), 'finch-notepad-test-'));
-let openPanel, execute, composerAction, panelsOpened = 0;
+let openPanel, execute, composerAction, panelsOpened = 0, lastCreateOptions;
 const disposable = () => ({ dispose() {} });
 activate({
   storagePath, subscriptions: [], i18n: { t: () => '' },
   app: { getInfo: async () => ({ assistantName: 'Paia' }) },
   ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
-    async createPanel(options) { panelsOpened++; return { id: 'composer-panel', payload: options?.payload }; } },
+    async createPanel(options) { panelsOpened++; lastCreateOptions = options; return { id: 'composer-panel', payload: options?.payload }; } },
   tools: { register(tool) { execute = tool.execute; return disposable(); } },
   composerActions: { register(id, provider) { composerAction = { id, provider }; return Object.assign(disposable(), { notifyUpdate() {} }); } },
 });
@@ -116,6 +116,7 @@ try {
   assert.equal(typeof composerAction.provider.onClick, 'function');
   await composerAction.provider.onClick({}, {});
   assert.equal(panelsOpened, 1, 'Composer button opens the panel directly, without a menu');
+  assert.equal(lastCreateOptions.instanceMode, 'single', 'The Composer button reuses the panel; side-by-side comes from the launcher');
   console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry.');
 } finally {
   // The debounced save queue can still be flushing when the test ends; a

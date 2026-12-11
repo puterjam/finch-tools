@@ -301,6 +301,10 @@ export function activate(ctx: finch.MiniToolContext): void {
   // no note picker, no Session scoping.
   ctx.subscriptions.push(ctx.composerActions.register('notepad-open', {
     async onClick() {
+      // Deliberately `single`, overriding the manifest's `multiple`: this button
+      // is the "open the notepad" shortcut, so it reuses the panel instead of
+      // stacking one more tab per click. Side-by-side notes are opened from the
+      // panel launcher, which follows the manifest.
       await ctx.ui.createPanel({ instanceMode: 'single' });
     },
   }));
