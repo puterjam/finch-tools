@@ -1192,11 +1192,10 @@ const finchTheme = EditorView.theme({
   },
   '.cm-panel.cm-search [name=close]': {
     position: 'absolute',
-    // Centred against the panel's own rows rather than pinned to its top edge:
-    // the panel wraps to two or three lines in a narrow notepad, and a `top: 5px`
-    // close used to float above whatever row the buttons landed on.
-    top: '50%',
-    transform: 'translateY(-50%)',
+    // `top` is set from the replace row by positionFindClose(): the panel wraps
+    // differently at every width, so a fixed offset (or a 50% centre) leaves the
+    // × lining up with the wrong row.
+    top: '6px',
     right: '6px',
     width: '20px',
     height: '20px',
@@ -3367,6 +3366,21 @@ function commitSearchInput(view: EditorView, field: HTMLInputElement): void {
   if (document.activeElement === field) field.setSelectionRange(start, end);
 }
 
+// The panel's × belongs to the replace row. CodeMirror pins it to the corner,
+// but this panel re-wraps with the notepad's width, so the only stable rule is
+// to put it on the row that holds 替换 / 全部替换 whenever that row exists.
+function positionFindClose(view: EditorView): void {
+  const panel = view.dom.querySelector<HTMLElement>('.cm-panel.cm-search');
+  const close = panel?.querySelector<HTMLElement>('[name=close]');
+  const row = panel?.querySelector<HTMLElement>('button[name=replaceAll]')
+    ?? panel?.querySelector<HTMLElement>('button[name=replace]');
+  if (!panel || !close || !row) return;
+  const panelBox = panel.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  const centre = rowBox.top + rowBox.height / 2 - panelBox.top;
+  close.style.top = `${Math.round(centre - close.offsetHeight / 2)}px`;
+}
+
 // Slash blocks are deliberately a small Markdown-only menu, not a generic
 // command palette: it only appears after `/` on an otherwise blank line.
 // `detail` renders as the quiet right-hand delimiter in CodeMirror's native
@@ -3941,6 +3955,26 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
   };
   view.dom.addEventListener('input', onSearchFieldInput, true);
   view.dom.addEventListener('compositionend', onSearchFieldInput, true);
+  // The search panel is mounted/unmounted as a direct child of the editor, so a
+  // shallow observer sees exactly that (keystrokes only mutate deeper nodes).
+  // Whatever opened it — our toolbar, our chord, CodeMirror's own Mod-F — the ×
+  // is placed on the replace row, and re-placed whenever the panel re-wraps.
+  let findPanelObserver: ResizeObserver | undefined;
+  const onFindPanelMount = () => {
+    findPanelObserver?.disconnect();
+    findPanelObserver = undefined;
+    if (!view.dom.querySelector('.cm-panel.cm-search')) return;
+    requestAnimationFrame(() => positionFindClose(view));
+    if (typeof ResizeObserver !== 'undefined') {
+      const panel = view.dom.querySelector<HTMLElement>('.cm-panel.cm-search');
+      if (panel) {
+        findPanelObserver = new ResizeObserver(() => positionFindClose(view));
+        findPanelObserver.observe(panel);
+      }
+    }
+  };
+  const findPanelWatcher = new MutationObserver(onFindPanelMount);
+  findPanelWatcher.observe(view.dom, { childList: true });
 
   // See applyFocusPadding above: keeps the focus-mode padding in sync with
   // the panel's actual size (split-view resize, DPI change…).
@@ -4122,6 +4156,9 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
         return;
       }
       openSearchPanel(view);
+      // Do it now, not on the next frame: the panel is already in the DOM and
+      // reading its rects forces layout, so the × never paints in the corner.
+      positionFindClose(view);
     },
     findOpen: () => !!view.dom.querySelector('.cm-panel.cm-search'),
     scrollDOM: view.scrollDOM,
@@ -4132,6 +4169,8 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
       view.dom.removeEventListener('finch:aiWorkingCancel', onAiWorkingCancel);
       view.dom.removeEventListener('input', onSearchFieldInput, true);
       view.dom.removeEventListener('compositionend', onSearchFieldInput, true);
+      findPanelWatcher.disconnect();
+      findPanelObserver?.disconnect();
       if (centerLineRaf) { cancelAnimationFrame(centerLineRaf); centerLineRaf = 0; }
       if (focusResizeObserver) { focusResizeObserver.disconnect(); focusResizeObserver = null; }
       if (mouseCenterDelayTimer) { clearTimeout(mouseCenterDelayTimer); mouseCenterDelayTimer = 0; }

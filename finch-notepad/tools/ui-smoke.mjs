@@ -251,14 +251,13 @@ const findRows = await page.evaluate(() => {
 });
 assert.ok(Math.abs(findRows.field - findRows.all) <= 2, 'Replace-all shares the replacement field row');
 assert.ok(findRows.option > findRows.all + 6, 'Options come after the replace row');
-// The × sits in the panel's own vertical middle, not floating above the row
-// the buttons wrapped onto.
-const closeCentre = await page.evaluate(() => {
-  const panel = document.querySelector('.cm-panel.cm-search').getBoundingClientRect();
-  const close = document.querySelector('.cm-panel.cm-search [name=close]').getBoundingClientRect();
-  return { close: close.top + close.height / 2, panel: panel.top + panel.height / 2 };
+// The × belongs to the replace row, wherever the panel wraps to.
+const closeOffset = await page.evaluate(() => {
+  const centre = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+  return Math.round(centre(document.querySelector('.cm-panel.cm-search [name=close]'))
+    - centre(document.querySelector('.cm-panel.cm-search button[name=replaceAll]')));
 });
-assert.ok(Math.abs(closeCentre.close - closeCentre.panel) <= 1, 'The close button is vertically centred');
+assert.ok(Math.abs(closeOffset) <= 1, `The close button sits on the replace row (${closeOffset}px off)`);
 await page.locator('#btnFind').click();
 await page.setViewportSize({ width: 380, height: 600 });
 // Every find entry point dismisses the list; the row assertions below need it
