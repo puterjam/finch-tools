@@ -84,6 +84,10 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: image, bubbles: true, cancelable: true }));
   });
   await page.waitForFunction(() => window.events.some((m) => m.type === 'save' && m.id === 'two' && m.markdown.includes('![Pasted image](')));
+// Pasted images render as the picture alone: the writing editor's editable
+// caption row is not part of a quick memo.
+assert.equal(await page.locator('.cm-md-image-wrapper .cm-md-image-caption').count(), 0);
+assert.equal(await page.locator('.cm-md-image-wrapper img').count(), 1);
   await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n- [-] Cancelled task\n[ ] Bare task\n[x] Bare done\n\n```md\n- [ ] Text in code\n[ ] Bare in code\n```\n\n'));
   // Measure the text box, not the container: the container can look balanced
   // while the reading column is flush against the numbers on one side.

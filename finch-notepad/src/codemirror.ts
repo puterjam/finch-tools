@@ -591,9 +591,8 @@ const finchTheme = EditorView.theme({
   '.cm-editor:has(.cm-md-image-selected) .cm-cursor': {
     display: 'none !important',
   },
-  // The selection outline wraps only the image itself, not the caption
-  // below it — the caption is a separate editable field, not part of the
-  // "selected as one atomic unit" affordance.
+  // The selection outline wraps only the image itself, not any surrounding
+  // row — the image is the whole unit here.
   '.cm-md-image-wrapper.cm-md-image-selected img': {
     outline: '2px solid var(--accent)',
     outlineOffset: '2px',
@@ -650,29 +649,7 @@ const finchTheme = EditorView.theme({
   '.cm-md-image-resizing': {
     userSelect: 'none',
   },
-  // Caption is a separate contenteditable node so users can rename the
-  // image's alt text without ever falling back to raw Markdown source —
-  // that revert used to cause a visible layout jump on selection.
-  '.cm-md-image-caption': {
-    display: 'block',
-    marginTop: '6px',
-    fontSize: '0.82em',
-    lineHeight: '1.4',
-    // Muted until there is real content — matches the placeholder color —
-    // then switches to full text color regardless of focus state.
-    color: 'color-mix(in srgb, var(--muted) 80%, transparent)',
-    outline: 'none',
-    cursor: 'text',
-    whiteSpace: 'pre-wrap',
-    wordBreak: 'break-word',
-  },
-  '.cm-md-image-caption:empty::before': {
-    content: 'attr(data-placeholder)',
-    color: 'color-mix(in srgb, var(--muted) 80%, transparent)',
-  },
-  '.cm-md-image-caption:not(:empty)': {
-    color: 'var(--text)',
-  },
+  // A notepad shows the picture and nothing else: no caption field under it.
   '.cm-md-link': {
     color: 'var(--accent) !important',
     textDecoration: 'underline',
@@ -1531,8 +1508,6 @@ function adoptDecodedImage(
 }
 
 class MarkdownImageWidget extends WidgetType {
-  private captionEl: HTMLElement | null = null;
-
   constructor(
     private readonly src: string,
     private readonly alt: string,
@@ -1542,10 +1517,6 @@ class MarkdownImageWidget extends WidgetType {
     return other.src === this.src
       && other.alt === this.alt
       && other.width === this.width;
-  }
-
-  ignoreEvent(event: Event): boolean {
-    return !!(this.captionEl && event.target instanceof Node && this.captionEl.contains(event.target));
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -1596,44 +1567,6 @@ class MarkdownImageWidget extends WidgetType {
     frame.appendChild(resizeHandle);
     wrap.appendChild(frame);
 
-    const caption = document.createElement('span');
-    caption.className = 'cm-md-image-caption';
-    caption.contentEditable = 'plaintext-only' as any;
-    if (caption.contentEditable !== 'plaintext-only') caption.contentEditable = 'true';
-    caption.spellcheck = false;
-    caption.dataset.placeholder = '添加图片说明…';
-    caption.textContent = this.alt;
-    caption.addEventListener('paste', (event) => {
-      event.preventDefault();
-      const text = event.clipboardData?.getData('text/plain') ?? '';
-      document.execCommand('insertText', false, text.replace(/[\r\n]+/g, ' '));
-    });
-    // An IME commits its candidate phrase with Enter. Blurring on that Enter
-    // would end the caption edit mid-word, so let the IME have it.
-    let captionCompositionEndedAt = 0;
-    caption.addEventListener('compositionend', () => { captionCompositionEndedAt = Date.now(); });
-    caption.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-      if (event.key === 'Enter') {
-        // `isComposing` misses engines that fire compositionend just before
-        // this keydown, hence the 229 fallback and the same-tick check.
-        if (event.isComposing || event.keyCode === 229) return;
-        if (Date.now() - captionCompositionEndedAt < 100) return;
-        event.preventDefault();
-        caption.blur();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        caption.textContent = this.alt;
-        caption.blur();
-      }
-    });
-    caption.addEventListener('input', () => {
-      if (!caption.textContent) caption.replaceChildren();
-    });
-    caption.addEventListener('blur', () => commitImageCaption(view, wrap, this.alt, caption.textContent ?? ''));
-    wrap.appendChild(caption);
-    this.captionEl = caption;
-
     observeImageSize(view, wrap);
     return wrap;
   }
@@ -1654,7 +1587,6 @@ class MarkdownImageWidget extends WidgetType {
     if (from.width !== this.width) {
       try { view.requestMeasure(); } catch { /* view already destroyed */ }
     }
-    this.captionEl = dom.querySelector('.cm-md-image-caption');
     return true;
   }
 }
@@ -1802,21 +1734,6 @@ function moveIntoAdjacentImage(view: EditorView, direction: -1 | 1): boolean {
     scrollIntoView: true,
   });
   return true;
-}
-
-// Re-resolve the inline Image node from its current widget DOM before writing
-// the caption back as alt text. This avoids capturing positions that become
-// stale when the user edits text before the image.
-function commitImageCaption(view: EditorView, wrap: HTMLElement, previousAlt: string, nextAlt: string): void {
-  if (nextAlt === previousAlt) return;
-  const range = imageRangeAtWidgetDOM(view, wrap);
-  if (!range) return;
-  const source = view.state.sliceDoc(range.from, range.to);
-  const match = /^!\[([^\]]*)\](\([^)]*\))/.exec(source);
-  if (!match) return;
-  const parsed = parseMarkdownImageAlt(match[1]);
-  const sizeSuffix = parsed.width ? `|${parsed.width}` : '';
-  view.dispatch({ changes: { from: range.from, to: range.to, insert: `![${nextAlt}${sizeSuffix}]${match[2]}` } });
 }
 
 function commitImageWidth(view: EditorView, wrap: HTMLElement, width: number): void {
