@@ -30,15 +30,18 @@ try {
     const notes = [note, second, ai];
     const log = window.events = [];
     let deliver;
+    let lastNote;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
+    window.hostResume = () => deliver({ type: 'resume' });
     const assistant = 'Paia';
     window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
     window.finch = {
-      onMessage(fn) { deliver = fn; },
+      onMessage(fn) { deliver = (m) => { if (m?.type === 'note') lastNote = m.note; fn(m); }; },
       postMessage(m) {
         log.push(m);
         queueMicrotask(() => {
           if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes, assistant }); }
+          if (m.type === 'resume') deliver({ type: 'note', note: lastNote, notes, assistant, resume: true });
           if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes, assistant });
           if (m.type === 'newNote') deliver({
             type: 'note', notes, fresh: true, assistant,
@@ -412,6 +415,12 @@ const firstCheckbox = boxes.first();
     line.querySelectorAll('.cm-note-task-completed, .cm-note-task-cancelled').length,
     line.querySelectorAll('.cm-note-task-box').length,
   ])), [[1, 1], [0, 1], [0, 0]], 'Strike-through stops at the line end');
+  // Re-opening a single panel resets the host tab label to the tool name; a
+  // resume must re-apply the note title even though the text is unchanged.
+  const titlesBefore = await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').length);
+  await page.evaluate(() => window.hostResume());
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').length), titlesBefore + 1, 'A resume re-applies the tab title');
   assert.deepEqual(errors, []);
   console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets and editable tasks.');
 } finally {

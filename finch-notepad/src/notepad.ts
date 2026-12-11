@@ -144,9 +144,13 @@ function hideTip(): void {
 let panelTitle = '';
 // The page shows no title of its own: the Panel tab carries the note's name, so
 // the toolbar stays a row of actions with only the save status on the right.
-function syncPanelTitle(): void {
+// `force` re-applies it even when the text did not change — re-opening a single
+// panel resets the host's tab label to the tool name, and our dedupe would
+// otherwise conclude there is nothing to do.
+function syncPanelTitle(force = false): void {
   const text = current ? current.title || t('untitled') : t('app');
-  if (!current || text === panelTitle) return;
+  if (!current) return;
+  if (!force && text === panelTitle) return;
   panelTitle = text;
   void api?.panel?.setTitle(text).catch(() => {});
 }
@@ -204,7 +208,9 @@ function bind(note: Note, resume: boolean): void {
   }
   closeDrawer(false);
   if (!resume || changed) editor?.focus();
-  syncPanelTitle(); renderList(); report('saved');
+  // Re-opening a single panel brings the page back without a title change,
+  // so a resume re-applies the tab label instead of trusting the dedupe.
+  syncPanelTitle(resume); renderList(); report('saved');
 }
 
 type Filter = 'all' | 'user' | 'ai';
@@ -517,6 +523,8 @@ if (api) {
         lang = locale.startsWith('zh') ? 'zh' : 'en';
         scope = String(m.view || '');
         updateLabels();
+        // The host may have reset the tab label while the panel was closed.
+        syncPanelTitle(true);
         editor?.setFontSize(hostFontSize());
         break;
       case 'resume': request('resume'); break;
@@ -588,6 +596,10 @@ editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isCom
 editorRoot.addEventListener('scroll', closePopup, true);
 popup.addEventListener('click', () => { void quote(); });
 window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); });
+// Coming back to the front (the Composer button re-opens the same single panel)
+// can leave the host's tab label at the tool name, so re-apply ours.
+window.addEventListener('focus', () => syncPanelTitle(true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPanelTitle(true); });
 document.addEventListener('pointerdown', (e) => {
   const target = e.target as Node;
   hideTip();
