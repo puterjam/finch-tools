@@ -99,6 +99,30 @@ body {
 .tool svg { width: 17px; height: 17px; }
 .tool:disabled { opacity: 0.5; cursor: default; }
 .retry { width: auto; padding-inline: 6px; }
+/* Divider between the browse action and the create action. */
+.tool-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--np-border);
+}
+/* Our own tooltip, below the control: the native `title` bubble appears above
+   after a delay and cannot be dismissed when a menu opens. */
+.tip {
+  position: fixed;
+  z-index: 60;
+  padding: 4px 8px;
+  border: 1px solid var(--np-border);
+  border-radius: var(--np-radius-sm);
+  background: var(--np-bg-elevated);
+  box-shadow: var(--np-shadow);
+  color: var(--np-text);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
 [hidden] { display: none !important; }
 /* One focus treatment for every control in the page: a light, 20% tint instead
    of the browser's accent ring (which read as a loud blue halo after Esc

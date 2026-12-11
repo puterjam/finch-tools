@@ -31,6 +31,7 @@ const popup = byId<HTMLButtonElement>('quotePopup');
 const quoteLabel = byId('quoteLabel');
 const favButton = byId<HTMLButtonElement>('btnFav');
 const favMenu = byId('favMenu');
+const tip = byId('tip');
 
 // Real Lucide geometry (bookmark, file-text, trash), inlined: the page ships
 // without an icon dependency, and a hand-guessed path is the kind of thing a
@@ -100,7 +101,9 @@ function report(key: keyof typeof copy.en, detail = ''): void {
 }
 function label(element: HTMLElement, key: keyof typeof copy.en): void {
   element.setAttribute('aria-label', t(key));
-  element.title = t(key);
+  // Ours, not the native `title` bubble: it has to appear below the control and
+  // vanish the moment a menu opens.
+  element.dataset.tip = t(key);
 }
 function updateLabels(): void {
   document.documentElement.lang = locale;
@@ -115,6 +118,23 @@ function updateLabels(): void {
   retry.textContent = t('retry');
   status.textContent = t(statusKey);
   syncPanelTitle(); renderList();
+}
+// Tooltip placement: centred under the control, clamped to the viewport.
+function showTip(target: HTMLElement): void {
+  const text = target.dataset.tip;
+  if (!text) return;
+  // The favorites menu owns its button while it is open — no bubble over it.
+  if (target === favButton && !favMenu.hidden) return;
+  tip.textContent = text;
+  tip.hidden = false;
+  const rect = target.getBoundingClientRect();
+  const { offsetWidth: w, offsetHeight: h } = tip;
+  const margin = 6;
+  tip.style.left = `${Math.max(margin, Math.min(rect.left + rect.width / 2 - w / 2, innerWidth - w - margin))}px`;
+  tip.style.top = `${Math.min(rect.bottom + 6, innerHeight - h - margin)}px`;
+}
+function hideTip(): void {
+  tip.hidden = true;
 }
 let panelTitle = '';
 // The page shows no title of its own: the Panel tab carries the note's name, so
@@ -251,7 +271,7 @@ function renderList(): void {
     bookmark.setAttribute('aria-pressed', String(note.fav === true));
     const favLabel = note.fav ? t('unfav') : t('fav');
     bookmark.setAttribute('aria-label', favLabel);
-    bookmark.title = favLabel;
+    bookmark.dataset.tip = favLabel;
     bookmark.innerHTML = icon(BOOKMARK_PATH);
     bookmark.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -272,7 +292,7 @@ function renderList(): void {
     remove.className = 'note-row-delete';
     remove.dataset.noteId = note.id;
     remove.setAttribute('aria-label', t('delete'));
-    remove.title = t('delete');
+    remove.dataset.tip = t('delete');
     remove.innerHTML = icon(TRASH_PATH);
     // Deleting is confirmed in place, not in a dialog: the trash becomes a text
     // button that actually deletes. Moving the pointer off the row (or Escape)
@@ -348,12 +368,14 @@ function renderFavMenu(): void {
   }
 }
 function openFavMenu(): void {
+  hideTip();
   renderFavMenu();
   favMenu.hidden = false;
   const rect = favButton.getBoundingClientRect();
   const margin = 8;
   const { offsetWidth: w, offsetHeight: h } = favMenu;
-  favMenu.style.left = `${Math.max(margin, Math.min(rect.right - w, innerWidth - w - margin))}px`;
+  // Left edges line up with the button that opened the menu.
+  favMenu.style.left = `${Math.max(margin, Math.min(rect.left, innerWidth - w - margin))}px`;
   favMenu.style.top = `${Math.max(margin, Math.min(rect.bottom + 6, innerHeight - h - margin))}px`;
   favButton.setAttribute('aria-expanded', 'true');
   favMenu.querySelector<HTMLElement>('.fav-item')?.focus();
@@ -563,6 +585,7 @@ popup.addEventListener('click', () => { void quote(); });
 window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); });
 document.addEventListener('pointerdown', (e) => {
   const target = e.target as Node;
+  hideTip();
   if (!popup.contains(target)) closePopup();
   // The favorites menu is a popover: a click anywhere else dismisses it, the
   // same way the quote pill behaves.
@@ -574,6 +597,24 @@ document.addEventListener('pointerdown', (e) => {
     if (!row.contains(target)) row.classList.remove('confirming');
   }
 });
+// Tooltips follow the pointer and the keyboard, always below the control; a
+// click, a scroll or opening the menu takes them away.
+document.addEventListener('pointerover', (event) => {
+  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+  if (target) showTip(target); else hideTip();
+});
+document.addEventListener('pointerout', (event) => {
+  const from = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+  const to = (event.relatedTarget as HTMLElement | null)?.closest?.('[data-tip]');
+  if (from && to !== from) hideTip();
+});
+document.addEventListener('focusin', (event) => {
+  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+  // Keyboard focus only: clicking a button must not leave a bubble behind.
+  if (target && target.matches(':focus-visible')) showTip(target); else hideTip();
+});
+document.addEventListener('focusout', hideTip);
+window.addEventListener('scroll', hideTip, true);
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!popup.classList.contains('hidden')) { closePopup(); editor?.focus(); }

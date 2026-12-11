@@ -159,7 +159,22 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
 // No title in the page: the toolbar is actions on the left, status on the right.
 assert.equal(await page.locator('#noteTitle').count(), 0);
 assert.deepEqual(await page.locator('#toolbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
-  ['btnList', 'btnNew', 'btnFav', 'spacer', 'retry', 'saveStatus']);
+  ['btnList', 'tool-sep', 'btnNew', 'btnFav', 'spacer', 'retry', 'saveStatus']);
+// Hovering shows our own tooltip under the control, never the native bubble.
+await page.locator('#btnNew').hover();
+await page.waitForTimeout(120);
+assert.equal(await page.locator('#tip').isVisible(), true);
+assert.equal(await page.locator('#tip').textContent(), 'New note');
+const tipBox = await page.locator('#tip').boundingBox();
+const newBox = await page.locator('#btnNew').boundingBox();
+assert.ok(tipBox.y >= newBox.y + newBox.height, 'The tooltip sits below the button');
+await page.locator('#btnFav').click();
+await page.waitForTimeout(120);
+assert.equal(await page.locator('#tip').isVisible(), false, 'Opening the menu dismisses the tooltip');
+const menuBox = await page.locator('#favMenu').boundingBox();
+const favBox = await page.locator('#btnFav').boundingBox();
+assert.equal(Math.round(menuBox.x), Math.round(favBox.x), 'The menu lines up with the button left edge');
+await page.keyboard.press('Escape');
 assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle(el).fontWeight), '500');
 // The editor's prose is the bundled Inter: the woff2 is served from the
 // package and the text actually renders in it (CJK keeps the system fallback).
