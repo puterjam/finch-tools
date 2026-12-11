@@ -76,6 +76,9 @@ body {
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
+  /* Explicit, not inherited from `body`: the list below uses the same colour,
+     and the two surfaces have to match exactly. */
+  background: var(--np-bg);
   border-bottom: 1px solid var(--np-border);
   flex: 0 0 auto;
   /* The toolbar stays above the drawer's scrim so its buttons (new note,
@@ -225,13 +228,16 @@ button:focus-visible,
   background: rgba(0, 0, 0, 0.18);
   z-index: 30;
 }
+/* The list is a second surface of the same page, not a card floating on it:
+   it shares the toolbar's background so opening it reads as the panel sliding
+   a column out, with the border and shadow doing the separating. */
 .drawer {
   position: fixed;
   top: var(--np-toolbar-height, 0);
   left: 0;
   bottom: 0;
   width: min(300px, 85vw);
-  background: var(--np-bg-elevated);
+  background: var(--np-bg);
   border-right: 1px solid var(--np-border);
   box-shadow: var(--np-shadow);
   z-index: 31;

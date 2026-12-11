@@ -134,6 +134,12 @@ try {
   assert.equal(await page.locator('#drawer header').count(), 0);
   assert.deepEqual(await page.locator('.drawer-top > *').evaluateAll((els) => els.map((el) => el.id)),
     ['drawerTabs', 'drawerClose']);
+  // The list is a column of the same page, not a card: it uses the toolbar's
+  // background, so opening it looks like the panel sliding out.
+  assert.equal(await page.evaluate(() => {
+    const bg = (sel) => getComputedStyle(document.querySelector(sel)).backgroundColor;
+    return bg('.drawer') === bg('#toolbar');
+  }), true, 'The list shares the toolbar background');
   // Opening the list focuses a row. That focus must read as a note (file
   // icon), not as a star already on offer — the swap is hover-only.
   assert.deepEqual(await page.evaluate(() => {
