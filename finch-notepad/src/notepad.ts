@@ -117,9 +117,18 @@ function updateLabels(): void {
   status.textContent = t(statusKey);
   updateTitle(); renderList();
 }
+let panelTitle = '';
 function updateTitle(): void {
-  title.textContent = current ? current.title || t('untitled') : t('app');
-  title.title = title.textContent;
+  const text = current ? current.title || t('untitled') : t('app');
+  title.textContent = text;
+  title.title = text;
+  // The Panel tab carries this note's name, so two notes open side by side are
+  // told apart without clicking into them. Only fire when it actually changed —
+  // and never before a note is bound, so the host's own label is not replaced
+  // with a translated app name for a moment.
+  if (!current || text === panelTitle) return;
+  panelTitle = text;
+  void api?.panel?.setTitle(text).catch(() => {});
 }
 function setSwitching(value: boolean): void {
   switching = value;

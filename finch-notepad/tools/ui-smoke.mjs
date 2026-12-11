@@ -68,6 +68,7 @@ try {
         async addContexts(contexts, options) { log.push({ type: 'contexts', contexts, options }); },
       },
       ui: { async confirm() { log.push({ type: 'confirm' }); return { confirmed: true }; } },
+      panel: { async setTitle(title) { log.push({ type: 'panelTitle', title }); }, async setIcon() {} },
       navigation: { async openChat({ text }) { log.push({ type: 'chat', text }); } },
     };
   });
@@ -163,6 +164,10 @@ assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle
 await page.evaluate(() => document.fonts.ready);
 assert.equal(await page.evaluate(() => document.fonts.check('13px "Inter Notepad"')), true);
 assert.match(await page.locator('.cm-content').evaluate((el) => getComputedStyle(el).fontFamily), /Inter Notepad/);
+// The Panel tab is labelled with the open note, not the tool name.
+const panelTitles = await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').map((m) => m.title));
+assert.ok(panelTitles.includes('Selected words here'), 'The first note names the tab');
+assert.equal(panelTitles.at(-1), '未命名笔记', 'A new blank note renames the tab');
   // Hovering a row swaps the timestamp for the delete action, in place.
   const secondRow = page.locator('.note-row').nth(1);
   await secondRow.hover();
@@ -233,6 +238,7 @@ assert.match(await page.locator('.cm-content').evaluate((el) => getComputedStyle
     '15px', 'Editor follows the host font size instead of a fixed 16px');
   await page.getByRole('button', { name: /AI memo/ }).click();
   await page.locator('.cm-content').getByText('AI memo').waitFor();
+assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').at(-1).title), 'AI memo');
   await page.locator('#btnList').click();
   await page.waitForTimeout(150);
   assert.equal(await page.locator('.note-row.active .note-row-title').evaluate((el) => getComputedStyle(el).color),
