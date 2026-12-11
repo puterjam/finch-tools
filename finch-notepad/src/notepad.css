@@ -138,6 +138,9 @@ button:focus-visible,
 .save-status { color: var(--np-text-3); font-size: 11px; font-weight: 500; white-space: nowrap; }
 
 .editor { flex: 1; min-height: 0; overflow: hidden; }
+/* Body prose sits at font-medium, matching the shell and the rest of the panel;
+   headings and code keep whatever weight their own markdown styles ask for. */
+.editor > .cm-editor .cm-content { font-weight: 500; }
 .editor > .cm-editor {
   height: 100%;
   /* One inset the text sits at, on both sides. The number gutter takes a

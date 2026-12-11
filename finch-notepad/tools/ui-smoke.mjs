@@ -181,6 +181,7 @@ assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle
 await page.evaluate(() => document.fonts.ready);
 assert.equal(await page.evaluate(() => document.fonts.check('13px "Inter Notepad"')), true);
 assert.match(await page.locator('.cm-content').evaluate((el) => getComputedStyle(el).fontFamily), /Inter Notepad/);
+assert.equal(await page.locator('.cm-content').evaluate((el) => getComputedStyle(el).fontWeight), '500', 'Prose is font-medium');
 // The Panel tab is labelled with the open note, not the tool name.
 const panelTitles = await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').map((m) => m.title));
 assert.ok(panelTitles.includes('Selected words here'), 'The first note names the tab');
