@@ -180,10 +180,13 @@ assert.deepEqual(await page.locator('#toolbar > *').evaluateAll((els) => els.map
 assert.equal(await page.locator('#saveStatus').count(), 0, 'The save status is gone');
 assert.equal(await page.locator('#toolbar > *').last().getAttribute('id'), 'btnFind',
   'Find sits at the far right');
-// Hovering shows our own tooltip under the control, never the native bubble.
+// Hovering shows our own tooltip under the control, never the native bubble —
+// and only after the pointer has rested there for two seconds.
 await page.locator('#btnNew').hover();
-await page.waitForTimeout(120);
-assert.equal(await page.locator('#tip').isVisible(), true);
+await page.waitForTimeout(600);
+assert.equal(await page.locator('#tip').isVisible(), false, 'No bubble while the pointer is just passing through');
+await page.waitForTimeout(1600);
+assert.equal(await page.locator('#tip').isVisible(), true, 'A rested pointer gets the tooltip');
 assert.equal(await page.locator('#tip').textContent(), 'New note');
 const tipBox = await page.locator('#tip').boundingBox();
 const newBox = await page.locator('#btnNew').boundingBox();

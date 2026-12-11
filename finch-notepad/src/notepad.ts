@@ -149,6 +149,30 @@ function showTip(target: HTMLElement): void {
 function hideTip(): void {
   tip.hidden = true;
 }
+// A bubble that appears the instant the pointer crosses a button is noise: the
+// toolbar is a row of icons and you sweep across it on the way somewhere else.
+// Every tip waits two seconds of resting on the same control.
+const TIP_DELAY = 2000;
+let tipTimer = 0;
+let tipTarget: HTMLElement | null = null;
+function queueTip(target: HTMLElement | null): void {
+  if (target === tipTarget) return;
+  tipTarget = target;
+  clearTimeout(tipTimer);
+  tipTimer = 0;
+  hideTip();
+  if (!target) return;
+  tipTimer = window.setTimeout(() => {
+    tipTimer = 0;
+    if (tipTarget === target) showTip(target);
+  }, TIP_DELAY);
+}
+function dropTip(): void {
+  clearTimeout(tipTimer);
+  tipTimer = 0;
+  tipTarget = null;
+  hideTip();
+}
 let panelTitle = '';
 // The page shows no title of its own: the Panel tab carries the note's name, so
 // the toolbar stays a row of actions, with find pinned to the right edge.
@@ -441,7 +465,7 @@ function renderFavMenu(): void {
   }
 }
 function openFavMenu(): void {
-  hideTip();
+  dropTip();
   renderFavMenu();
   favMenu.hidden = false;
   const rect = favButton.getBoundingClientRect();
@@ -698,7 +722,7 @@ window.addEventListener('focus', () => syncPanelTitle(true));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPanelTitle(true); });
 document.addEventListener('pointerdown', (e) => {
   const target = e.target as Node;
-  hideTip();
+  dropTip();
   if (!popup.contains(target)) closePopup();
   // The favorites menu is a popover: a click anywhere else dismisses it, the
   // same way the quote pill behaves.
@@ -710,24 +734,27 @@ document.addEventListener('pointerdown', (e) => {
     if (!row.contains(target)) row.classList.remove('confirming');
   }
 });
-// Tooltips follow the pointer and the keyboard, always below the control; a
-// click, a scroll or opening the menu takes them away.
+// Tooltips follow the pointer and the keyboard, always below the control, and
+// only after the pointer has rested there; a click, a scroll or opening the
+// menu takes them away.
 document.addEventListener('pointerover', (event) => {
-  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
-  if (target) showTip(target); else hideTip();
+  queueTip((event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]') ?? null);
 });
 document.addEventListener('pointerout', (event) => {
   const from = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
-  const to = (event.relatedTarget as HTMLElement | null)?.closest?.('[data-tip]');
-  if (from && to !== from) hideTip();
+  if (!from) return;
+  const to = (event.relatedTarget as HTMLElement | null)?.closest?.<HTMLElement>('[data-tip]') ?? null;
+  // Moving straight from one control to another restarts the wait on the new
+  // one (handled by `pointerover`); leaving the controls altogether drops it.
+  if (!to) dropTip();
 });
 document.addEventListener('focusin', (event) => {
   const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
   // Keyboard focus only: clicking a button must not leave a bubble behind.
-  if (target && target.matches(':focus-visible')) showTip(target); else hideTip();
+  if (target && target.matches(':focus-visible')) queueTip(target); else dropTip();
 });
-document.addEventListener('focusout', hideTip);
-window.addEventListener('scroll', hideTip, true);
+document.addEventListener('focusout', () => dropTip());
+window.addEventListener('scroll', () => dropTip(), true);
 // Find. ⌘F never reaches a panel page — the host claims it, in this tool and in
 // 写字 alike — so the chords the app leaves alone are the real shortcuts:
 // Ctrl+Alt+F (Ctrl+Opt+F) and Ctrl+⌘F. Plain ⌘F/Ctrl+F still works inside the
