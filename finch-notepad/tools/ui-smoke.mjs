@@ -270,10 +270,9 @@ await page.waitForTimeout(120);
 assert.equal(await page.locator('#tip').isVisible(), false, 'Opening the menu dismisses the tooltip');
 const menuBox = await page.locator('#favMenu').boundingBox();
 const favBox = await page.locator('#btnFav').boundingBox();
-const barBox = await page.locator('#toolbar').boundingBox();
 assert.equal(Math.round(menuBox.x), Math.round(favBox.x), 'The menu lines up with the button left edge');
-assert.equal(Math.round(menuBox.y), Math.round(barBox.y + barBox.height + 2),
-  'The menu hangs 2px below the toolbar');
+assert.equal(Math.round(menuBox.y), Math.round(favBox.y + favBox.height + 2),
+  'The menu hangs 2px below the button');
 // The button owning the open menu stays lit, and goes quiet once it closes.
 const toolBg = (id) => page.locator(id).evaluate((el) => getComputedStyle(el).backgroundColor);
 assert.notEqual(await toolBg('#btnFav'), 'rgba(0, 0, 0, 0)', 'An open menu keeps its button lit');

@@ -406,14 +406,13 @@ function openFavMenu(): void {
   renderFavMenu();
   favMenu.hidden = false;
   const rect = favButton.getBoundingClientRect();
-  const bar = toolbar.getBoundingClientRect();
   const margin = 8;
   const { offsetWidth: w, offsetHeight: h } = favMenu;
-  // Left edges line up with the button that opened the menu; vertically the
-  // menu hangs 2px below the toolbar's own edge (the button sits 6px above it,
-  // so measuring from the button would tuck the menu into the bar).
+  // Left edges line up with the button that opened the menu, and the menu hangs
+  // 2px below that button — not below the toolbar: the button already sits 6px
+  // above the bar's edge, and anchoring to the bar read as a 8px gap.
   favMenu.style.left = `${Math.max(margin, Math.min(rect.left, innerWidth - w - margin))}px`;
-  favMenu.style.top = `${Math.max(margin, Math.min(bar.bottom + 2, innerHeight - h - margin))}px`;
+  favMenu.style.top = `${Math.max(margin, Math.min(rect.bottom + 2, innerHeight - h - margin))}px`;
   favButton.setAttribute('aria-expanded', 'true');
   favMenu.querySelector<HTMLElement>('.fav-item')?.focus();
 }
