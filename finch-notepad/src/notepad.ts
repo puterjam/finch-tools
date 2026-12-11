@@ -43,6 +43,43 @@ const images = new Map<number, (url?: string) => void>();
 let uploads = 0;
 let statusKey: keyof typeof copy.en = 'loading';
 
+const pad2 = (value: number) => String(value).padStart(2, '0');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Deterministic on purpose: `toLocaleString` with `dateStyle` produced
+// locale-hostile output in some ICU builds ("2026 M12 11 15:26"), which is
+// exactly the label a quick-memo list cannot afford to get wrong. A memo is
+// read as "today / yesterday / which day", so print it that way.
+function timeLabel(value: number): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const midnight = (input: Date) => new Date(input.getFullYear(), input.getMonth(), input.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(date)) / 86_400_000);
+  const clock = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  if (days === 0) return lang === 'zh' ? `今天 ${clock}` : clock;
+  if (days === 1) return lang === 'zh' ? `昨天 ${clock}` : `Yesterday ${clock}`;
+  const sameYear = date.getFullYear() === now.getFullYear();
+  if (lang === 'zh') {
+    const day = `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
+    return sameYear ? day : `${date.getFullYear()} 年 ${day}`;
+  }
+  const day = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  return sameYear ? day : `${day}, ${date.getFullYear()}`;
+}
+function fullStamp(value: number): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+// Follow the user's Finch font-size setting instead of pinning 16px: the
+// message token is what the rest of the app scales by, so the notepad reads
+// like the conversation it sits next to.
+function hostFontSize(): number {
+  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--finch-message-font-size'));
+  return Number.isFinite(value) && value >= 11 && value <= 22 ? Math.round(value) : 15;
+}
+
 function report(key: keyof typeof copy.en, detail = ''): void {
   statusKey = key;
   status.textContent = t(key);
@@ -116,6 +153,7 @@ function bind(note: Note, resume: boolean): void {
         } catch { /* Not a stored clipboard image. */ }
       },
     });
+    editor.setFontSize(hostFontSize());
   } else {
     editor?.setValue(note.markdown);
   }
@@ -143,7 +181,9 @@ function renderList(): void {
       name.className = 'note-row-title'; name.textContent = note.title || t('untitled');
       const time = document.createElement('time');
       time.className = 'note-row-time';
-      time.textContent = new Date(note.updatedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+      time.dateTime = new Date(note.updatedAt).toISOString();
+      time.textContent = timeLabel(note.updatedAt);
+      time.title = fullStamp(note.updatedAt);
       row.append(name, time);
       row.addEventListener('click', () => note.id === current?.id ? closeDrawer(true) : request('openNote', note.id));
       drawerList.append(row);
@@ -239,6 +279,7 @@ if (api) {
         lang = locale.startsWith('zh') ? 'zh' : 'en';
         scope = String(m.view || '');
         updateLabels();
+        editor?.setFontSize(hostFontSize());
         break;
       case 'resume': request('resume'); break;
       case 'note': notes = m.notes as Meta[]; bind(m.note as Note, m.resume === true); break;

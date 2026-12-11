@@ -3377,12 +3377,14 @@ const searchPhrases = {
 // `detail` renders as the quiet right-hand delimiter in CodeMirror's native
 // completion list, while `apply` replaces the typed `/…` query on Enter.
 const markdownSlashBlocks: Completion[] = [
+  // First on purpose: in a quick-memo notepad a checklist is the most
+  // common thing to start, so `/` + Enter lands on it without moving down.
+  { get label() { return taskCopy('list'); }, detail: '- [ ]', apply: '- [ ] ', type: 'md-task' },
   { label: '标题 1', detail: '#', apply: '# ', type: 'md-heading' },
   { label: '标题 2', detail: '##', apply: '## ', type: 'md-heading' },
   { label: '标题 3', detail: '###', apply: '### ', type: 'md-heading' },
   { label: '符号列表', detail: '-', apply: '- ', type: 'md-list' },
   { label: '有序列表', detail: '1.', apply: '1. ', type: 'md-list-ordered' },
-  { get label() { return taskCopy('list'); }, detail: '- [ ]', apply: '- [ ] ', type: 'md-task' },
   { label: '引用', detail: '>', apply: '> ', type: 'md-quote' },
   { label: '分隔线', detail: '---', apply: '---', type: 'md-minus' },
   { label: '代码', detail: '```', apply: '```', type: 'md-code' },
@@ -3392,8 +3394,9 @@ const markdownSlashBlocks: Completion[] = [
 ];
 
 const markdownCompletionIconPaths: Record<string, string[]> = {
-  // Lucide: heading, list, list-ordered, quote, minus, code-xml, table.
+  // Lucide: heading, list, list-ordered, list-todo, quote, minus, code-xml, table.
   'md-heading': ['M6 12h12', 'M6 20V4', 'M18 20V4'],
+  'md-task': ['m3 17 2 2 4-4', 'm3 7 2 2 4-4', 'M13 6h8', 'M13 12h8', 'M13 18h8'],
   'md-list': ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
   'md-list-ordered': ['M10 6h11', 'M10 12h11', 'M10 18h11', 'M4 6h1v4', 'M4 10h2', 'M4 14h2a1 1 0 0 1 0 2l-2 2h2'],
   'md-quote': ['M3 21c3 0 7-1 7-8V5H3v8h4c0 1.5-1.2 3-4 3.5V21z', 'M14 21c3 0 7-1 7-8V5h-7v8h4c0 1.5-1.2 3-4 3.5V21z'],

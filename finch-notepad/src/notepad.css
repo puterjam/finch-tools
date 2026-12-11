@@ -72,7 +72,7 @@ body {
 [hidden] { display: none !important; }
 .note-title {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -80,7 +80,7 @@ body {
 }
 .note-title:empty::before { content: attr(data-fallback); color: var(--np-text-3); font-weight: 400; }
 .spacer { flex: 1; }
-.save-status { color: var(--np-text-3); font-size: 12px; white-space: nowrap; }
+.save-status { color: var(--np-text-3); font-size: 11px; white-space: nowrap; }
 
 .editor { flex: 1; min-height: 0; overflow: hidden; }
 .editor > .cm-editor { height: 100%; --note-inset: clamp(1.5rem, 2.6vw, 2rem); }
@@ -155,7 +155,7 @@ body {
 .drawer-list { flex: 1; overflow-y: auto; padding: 8px; }
 .drawer-group {
   margin: 8px 6px 4px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--np-text-3);
   text-transform: uppercase;
@@ -166,7 +166,7 @@ body {
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border: 0;
   border-radius: var(--np-radius);
   background: transparent;
@@ -181,12 +181,13 @@ body {
 .note-row-time { flex: 0 0 auto; }
 .note-row-title {
   display: block;
+  font-size: 12px;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.note-row-time { display: block; font-size: 11px; color: var(--np-text-3); }
+.note-row-time { display: block; font-size: 10.5px; color: var(--np-text-3); white-space: nowrap; }
 
 /* ---- Quote popup (selection → composer) ---- */
 .quote-popup {

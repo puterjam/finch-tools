@@ -63,6 +63,13 @@ try {
   await page.getByRole('button', { name: 'Open note' }).click();
   await page.getByText('My notes', { exact: true }).waitFor();
   await page.getByText('AI-created', { exact: true }).waitFor();
+  const firstRow = page.locator('.note-row').first();
+  assert.match(await firstRow.locator('.note-row-time').textContent(), /^\d{2}:\d{2}$/, 'Today reads as a clock time');
+  assert.match(await firstRow.locator('.note-row-time').getAttribute('datetime'), /T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(await firstRow.locator('.note-row-time').evaluate((el) => getComputedStyle(el).fontSize), '10.5px');
+  assert.equal(await firstRow.locator('.note-row-title').evaluate((el) => getComputedStyle(el).fontSize), '12px');
+  assert.equal(await page.locator('.cm-editor').first().evaluate((el) => getComputedStyle(el).fontSize),
+    '15px', 'Editor follows the host font size instead of a fixed 16px');
   await page.getByRole('button', { name: /AI memo/ }).click();
   await page.locator('.cm-content').getByText('AI memo').waitFor();
   await page.locator('.cm-content').evaluate((el) => {
@@ -109,6 +116,13 @@ try {
   await page.keyboard.press('Enter');
   assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown), /First task\n\n- \[X\]/);
   await page.locator('#editor > .cm-editor .cm-content').press('ControlOrMeta+End');
+  await page.keyboard.type('/');
+  const firstOption = page.getByRole('option').first();
+  await firstOption.waitFor();
+  assert.match(await firstOption.textContent(), /Task list/, 'Task list is the first slash block');
+  assert.equal(await firstOption.locator('svg').count(), 1, 'Task row carries a list icon');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
   await page.keyboard.type('/todo');
   await page.getByRole('option', { name: /Task list/ }).click();
   const lastSave = () => page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown);

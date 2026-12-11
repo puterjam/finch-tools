@@ -13,7 +13,8 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 ## Usage
 
 - Open **Notepad** from the left sidebar (or the Panel launcher) and start typing — saving is automatic.
-- Click the list icon to browse notes, grouped into **My notes** and **AI notes**.
+- The notepad button in the message input opens it without leaving the chat.
+- Click the list icon to browse notes, grouped into **My notes** and **AI notes**; each row shows a friendly time (today's clock, yesterday, or the date).
 - Paste an image straight into a note; it's stored locally and referenced from the Markdown.
 - Type `/todo` on an empty line and choose **Task list**, or type `- [ ] Buy milk` directly. Click the checkbox to strike out the text (click again to undo the check). Enter adds the next task; Enter on an empty task exits the list.
 - To let the AI use it: "记下来：……" / "Add this to my notes: …" or "Read my latest note".
@@ -35,7 +36,8 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 ## 用法
 
 - 从左侧边栏（或面板启动器）打开**记事本**，直接输入 —— 自动保存。
-- 点列表图标浏览记事，按**我的记事**和 **AI 记录**分组。
+- 输入框工具栏里的记事本按钮可以随时打开，不用离开对话。
+- 点列表图标浏览记事，按**我的记事**和 **AI 记录**分组；每行显示「今天 15:26 / 昨天 / 12 月 11 日」这样的时间。
 - 图片可以直接粘贴进记事，本地保存并在 Markdown 中引用。
 - 空行输入 `/todo` 并选择「待办清单」，或直接输入 `- [ ] 买牛奶`。点击方框即可勾选并划线，再点一次取消；回车续写下一项，在空待办上回车退出清单。
 - 让 AI 使用："记下来：……" / "把这段加到记事本"，或"读一下我最近的一条记事"。

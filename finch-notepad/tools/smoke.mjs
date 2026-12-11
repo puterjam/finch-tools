@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { activate } from '../dist/index.js';
 
 const storagePath = await mkdtemp(join(tmpdir(), 'finch-notepad-test-'));
-let openPanel, execute;
+let openPanel, execute, composerAction, panelsOpened = 0;
 const disposable = () => ({ dispose() {} });
 activate({
   storagePath, subscriptions: [], i18n: { t: () => '' },
-  ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); } },
+  ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
+    async createPanel(options) { panelsOpened++; return { id: 'composer-panel', payload: options?.payload }; } },
   tools: { register(tool) { execute = tool.execute; return disposable(); } },
+  composerActions: { register(id, provider) { composerAction = { id, provider }; return Object.assign(disposable(), { notifyUpdate() {} }); } },
 });
 function panel(id) {
   let receive, dispose, visible;
@@ -68,7 +70,11 @@ try {
   assert.equal((await readdir(join(storagePath, 'assets'))).length, 1);
   await fresh.send('pasteImage', { requestId: 3, data, mimeType: 'image/svg+xml' });
   assert.equal(fresh.last('pasteImageError').requestId, 3);
-  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence.');
+  assert.equal(composerAction.id, 'notepad-open');
+  assert.equal(typeof composerAction.provider.onClick, 'function');
+  await composerAction.provider.onClick({}, {});
+  assert.equal(panelsOpened, 1, 'Composer button opens the panel directly, without a menu');
+  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry.');
 } finally {
   await rm(storagePath, { recursive: true, force: true });
 }

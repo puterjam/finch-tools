@@ -29,7 +29,9 @@ const IMAGE_EXT = new Map([
 ]);
 const noteId = /^[a-z0-9-]{1,80}$/;
 const hasCode = (error: unknown, code: string) => (error as NodeJS.ErrnoException | null)?.code === code;
-const detail = (error: unknown) => error instanceof Error ? error.message : String(error);
+function detail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function titleOf(markdown: string): string {
   const first = markdown.split('\n').find((line) => line.trim());
@@ -220,6 +222,15 @@ export function activate(ctx: finch.MiniToolContext): void {
       const save = takeSave(state);
       if (save) void serial(() => persist(save)).catch(() => {});
     });
+  }));
+
+  // One-click way in from the Composer. It opens the same global Panel App the
+  // sidebar launches, so the memo you were reading is the one that appears —
+  // no note picker, no Session scoping.
+  ctx.subscriptions.push(ctx.composerActions.register('notepad-open', {
+    async onClick() {
+      await ctx.ui.createPanel({ instanceMode: 'single' });
+    },
   }));
 
   ctx.subscriptions.push(ctx.tools.register({

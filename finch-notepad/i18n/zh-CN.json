@@ -3,6 +3,7 @@
   "description": "快速记录备忘录。自动回到上次打开的记事，跨会话共用，AI 也能读取和创建。",
   "systemPrompt": "用户想快速记录或查找备忘时，使用全局记事本工具 notepad_note。",
   "appView": { "description": "全局快速记事本，每次打开自动回到上次的记事。" },
+  "composerActions": { "notepad-open": { "tooltip": "打开记事本" } },
   "tool.empty": "还没有记事。",
   "tool.untitled": "无标题",
   "tool.notFound": "没找到这条记事。",
