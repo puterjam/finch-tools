@@ -202,11 +202,11 @@ const listIcon = await page.locator('#btnList svg').evaluate((el) => el.outerHTM
 assert.match(listIcon, /M15 3v18/, 'The panel divider is on the right');
 assert.match(listIcon, /m10 15-3-3 3-3/, 'The arrow points left, into the list');
 // Hovering shows our own tooltip under the control, never the native bubble —
-// and only after the pointer has rested there for two seconds.
+// and only after the pointer has rested there for 600ms.
 await page.locator('#btnNew').hover();
-await page.waitForTimeout(600);
+await page.waitForTimeout(300);
 assert.equal(await page.locator('#tip').isVisible(), false, 'No bubble while the pointer is just passing through');
-await page.waitForTimeout(1600);
+await page.waitForTimeout(600);
 assert.equal(await page.locator('#tip').isVisible(), true, 'A rested pointer gets the tooltip');
 assert.equal(await page.locator('#tip').textContent(), 'New note');
 const tipBox = await page.locator('#tip').boundingBox();
