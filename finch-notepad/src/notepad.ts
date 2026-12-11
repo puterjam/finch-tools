@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -677,17 +677,23 @@ document.addEventListener('focusin', (event) => {
 });
 document.addEventListener('focusout', hideTip);
 window.addEventListener('scroll', hideTip, true);
-// Find. CodeMirror's own keymap covers Mod-F while focus is inside the editor
-// or its search panel; this fallback covers the rest of the page — the toolbar,
-// the note list, a focused row — where the shortcut would otherwise be a no-op.
-// It runs in the capture phase so nothing inside the page can swallow it first,
-// and accepts either the character or the physical key: with an IME active the
-// reported `key` is not always "f". Mod-Alt-F is deliberately left alone — that
-// combination is a global shortcut in the host app.
+// Find. ⌘F never reaches a panel page — the host claims it, in this tool and in
+// 写字 alike — so the chords the app leaves alone are the real shortcuts:
+// Ctrl+Alt+F (Ctrl+Opt+F) and Ctrl+⌘F. Plain ⌘F/Ctrl+F still works inside the
+// editor through CodeMirror's own keymap where the host lets it through, and
+// this fallback covers the rest of the page: the toolbar, the note list.
+// The physical key is accepted too, because with an IME active the reported
+// `key` is not always "f".
 window.addEventListener('keydown', (event) => {
-  if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+  if (event.shiftKey) return;
   if (event.key.toLowerCase() !== 'f' && event.code !== 'KeyF') return;
-  if (!editor || editorRoot.contains(event.target as Node)) return;
+  const ctrlAlt = event.ctrlKey && event.altKey && !event.metaKey;
+  const ctrlMeta = event.metaKey && event.ctrlKey && !event.altKey;
+  const plain = event.metaKey !== event.ctrlKey && !event.altKey;
+  if (!ctrlAlt && !ctrlMeta && !plain) return;
+  // A plain ⌘F pressed inside the editor belongs to CodeMirror first.
+  if (plain && editorRoot.contains(event.target as Node)) return;
+  if (!editor) return;
   event.preventDefault();
   event.stopPropagation();
   openFind();

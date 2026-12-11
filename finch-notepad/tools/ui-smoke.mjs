@@ -226,6 +226,15 @@ assert.equal(await page.locator('#drawer').evaluate((el) => el.classList.contain
 assert.equal(await page.locator('.cm-panel.cm-search').isVisible(), true, 'The panel is not hidden behind the drawer');
 await page.keyboard.press('Escape');
 assert.equal(await page.locator('.cm-panel.cm-search').count(), 0, 'Esc closes it');
+// ⌘F is claimed by the host app, so the shipped chord is Ctrl+Alt+F — and it
+// has to work while the caret is in the text, not only from the toolbar.
+await page.locator('.cm-content').focus();
+await page.keyboard.press('Control+Alt+f');
+await page.locator('.cm-panel.cm-search').waitFor();
+assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'search',
+  'Ctrl+Alt+F opens find from inside the editor');
+await page.keyboard.press('Escape');
+assert.equal(await page.locator('.cm-panel.cm-search').count(), 0);
 // Replace-all is one undo step, exactly like typing over the text.
 await page.locator('.cm-content').focus();
 await page.keyboard.press('ControlOrMeta+z');
