@@ -96,6 +96,9 @@ body {
   cursor: pointer;
 }
 .tool:hover { background: var(--np-hover); color: var(--np-text); }
+/* A control that owns an open popover (the favorites menu, the note list)
+   stays lit while it is open, so the menu is visibly anchored to it. */
+.tool[aria-expanded='true'] { background: var(--np-hover); color: var(--np-text); }
 .tool svg { width: 17px; height: 17px; }
 .tool:disabled { opacity: 0.5; cursor: default; }
 .retry { width: auto; padding-inline: 6px; }

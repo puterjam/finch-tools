@@ -262,8 +262,17 @@ await page.waitForTimeout(120);
 assert.equal(await page.locator('#tip').isVisible(), false, 'Opening the menu dismisses the tooltip');
 const menuBox = await page.locator('#favMenu').boundingBox();
 const favBox = await page.locator('#btnFav').boundingBox();
+const barBox = await page.locator('#toolbar').boundingBox();
 assert.equal(Math.round(menuBox.x), Math.round(favBox.x), 'The menu lines up with the button left edge');
+assert.equal(Math.round(menuBox.y), Math.round(barBox.y + barBox.height + 2),
+  'The menu hangs 2px below the toolbar');
+// The button owning the open menu stays lit, and goes quiet once it closes.
+const toolBg = (id) => page.locator(id).evaluate((el) => getComputedStyle(el).backgroundColor);
+assert.notEqual(await toolBg('#btnFav'), 'rgba(0, 0, 0, 0)', 'An open menu keeps its button lit');
 await page.keyboard.press('Escape');
+assert.equal(await page.locator('#favMenu').isVisible(), false);
+await page.mouse.move(2, 2);
+assert.equal(await toolBg('#btnFav'), 'rgba(0, 0, 0, 0)', 'Closing the menu clears the button');
 // The editor's prose is the bundled Inter: the woff2 is served from the
 // package and the text actually renders in it (CJK keeps the system fallback).
 await page.evaluate(() => document.fonts.ready);
