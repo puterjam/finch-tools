@@ -288,7 +288,6 @@ function renderList(): void {
       row.classList.add('confirming');
     });
     row.append(mark, name, time, remove, confirm);
-    row.addEventListener('mouseleave', () => row.classList.remove('confirming'));
     row.addEventListener('click', (event) => {
       if ((event.target as HTMLElement).closest('.note-row-delete, .note-row-fav, .note-row-confirm')) return;
       open();
@@ -555,6 +554,12 @@ document.addEventListener('pointerdown', (e) => {
   // The favorites menu is a popover: a click anywhere else dismisses it, the
   // same way the quote pill behaves.
   if (!favMenu.contains(target) && !favButton.contains(target)) closeFavMenu();
+  // The delete confirmation also waits for a click elsewhere — moving the
+  // pointer away is not a decision, so the trash only comes back when the user
+  // actually clicks somewhere else (or presses Escape).
+  for (const row of drawerList.querySelectorAll('.note-row.confirming')) {
+    if (!row.contains(target)) row.classList.remove('confirming');
+  }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;

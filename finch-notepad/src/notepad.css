@@ -11,7 +11,7 @@
   --np-accent: var(--finch-accent, #3a6df0);
   --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
   --np-fav: var(--finch-warning, #e5a50a);
-  --np-danger: var(--finch-danger, #e5484d);
+  --np-danger: var(--finch-danger, #b42318);
   /* Keyboard focus reads as a light 20% tint of the text colour, never the
      accent ring the UA draws. */
   --np-focus: color-mix(in srgb, var(--np-text) 20%, transparent);

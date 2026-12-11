@@ -156,8 +156,12 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   assert.equal(await page.locator('.note-row').count(), rowsBefore, 'Nothing is deleted on the first click');
   assert.equal(await page.evaluate(() => window.events.some((m) => m.type === 'confirm')), false, 'Deleting never opens a dialog');
   await page.mouse.move(2, 2);
+  await page.waitForTimeout(150);
+  assert.equal(await secondRow.locator('.note-row-confirm').isVisible(), true, 'Moving the pointer away does not cancel it');
+  // Only a click elsewhere puts the trash back.
+  await page.mouse.click(150, 430);
   await page.waitForTimeout(100);
-  assert.equal(await secondRow.locator('.note-row-confirm').isVisible(), false, 'Leaving the row restores the trash');
+  assert.equal(await secondRow.locator('.note-row-confirm').isVisible(), false, 'A click elsewhere restores the trash');
   await secondRow.hover();
   await secondRow.locator('.note-row-delete').click();
   await secondRow.locator('.note-row-confirm').click();
