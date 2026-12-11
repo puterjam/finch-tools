@@ -25,7 +25,8 @@ try {
     const note = { id: 'one', source: 'user', title: 'Selected words here', path: '/notes/one.md',
       updatedAt: Date.now(), markdown: 'Selected words here\n\n| Item | Count |\n| --- | --- |\n| A | 2 |' };
     const ai = { ...note, id: 'two', source: 'ai', title: 'AI memo', markdown: 'AI memo' };
-    const notes = [note, ai];
+    const second = { ...note, id: 'three', title: 'Second memo', markdown: 'Second memo' };
+    const notes = [note, second, ai];
     const log = window.events = [];
     let deliver;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
@@ -64,6 +65,11 @@ try {
   await page.getByText('My notes', { exact: true }).waitFor();
   await page.getByText('AI-created', { exact: true }).waitFor();
   const firstRow = page.locator('.note-row').first();
+const rowGap = await page.locator('.note-row').evaluateAll((rows) => {
+  const [a, b] = rows;
+  return b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+});
+assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge');
   assert.match(await firstRow.locator('.note-row-time').textContent(), /^\d{2}:\d{2}$/, 'Today reads as a clock time');
   assert.match(await firstRow.locator('.note-row-time').getAttribute('datetime'), /T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(await firstRow.locator('.note-row-time').evaluate((el) => getComputedStyle(el).fontSize), '10.5px');
