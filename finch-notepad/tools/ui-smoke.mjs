@@ -251,6 +251,14 @@ const findRows = await page.evaluate(() => {
 });
 assert.ok(Math.abs(findRows.field - findRows.all) <= 2, 'Replace-all shares the replacement field row');
 assert.ok(findRows.option > findRows.all + 6, 'Options come after the replace row');
+// The × sits in the panel's own vertical middle, not floating above the row
+// the buttons wrapped onto.
+const closeCentre = await page.evaluate(() => {
+  const panel = document.querySelector('.cm-panel.cm-search').getBoundingClientRect();
+  const close = document.querySelector('.cm-panel.cm-search [name=close]').getBoundingClientRect();
+  return { close: close.top + close.height / 2, panel: panel.top + panel.height / 2 };
+});
+assert.ok(Math.abs(closeCentre.close - closeCentre.panel) <= 1, 'The close button is vertically centred');
 await page.locator('#btnFind').click();
 await page.setViewportSize({ width: 380, height: 600 });
 // Every find entry point dismisses the list; the row assertions below need it

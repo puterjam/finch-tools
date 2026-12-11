@@ -1192,7 +1192,11 @@ const finchTheme = EditorView.theme({
   },
   '.cm-panel.cm-search [name=close]': {
     position: 'absolute',
-    top: '5px',
+    // Centred against the panel's own rows rather than pinned to its top edge:
+    // the panel wraps to two or three lines in a narrow notepad, and a `top: 5px`
+    // close used to float above whatever row the buttons landed on.
+    top: '50%',
+    transform: 'translateY(-50%)',
     right: '6px',
     width: '20px',
     height: '20px',
