@@ -9,7 +9,7 @@ import { sql } from '@codemirror/lang-sql';
 import { yaml } from '@codemirror/lang-yaml';
 import { mermaid } from 'codemirror-lang-mermaid';
 import { infographicLanguageSupport } from './infographic';
-import { hasTaskCheckboxAt, markdownTaskList, taskCopy } from './task-list';
+import { hasTaskCheckboxAt, isBareTaskLine, markdownTaskList, taskCopy } from './task-list';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, defaultHighlightStyle, foldGutter, indentOnInput, bracketMatching, foldKeymap } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
@@ -2657,7 +2657,9 @@ function computeMarkdownLivePreview(view: EditorView, previewLinks = true): Deco
       continue;
     }
 
-    if (LIST_ITEM_RE.test(line.text)) {
+    if (LIST_ITEM_RE.test(line.text) || isBareTaskLine(line.text)) {
+      // A bare `[ ]` task is still a checklist row, so it gets the same row
+      // treatment (indent) as `- [ ]` instead of sitting flush with prose.
       ranges.push(Decoration.line({ class: 'cm-md-list-line' }).range(line.from));
     }
 
@@ -3303,7 +3305,8 @@ const searchPhrases = {
 const markdownSlashBlocks: Completion[] = [
   // First on purpose: in a quick-memo notepad a checklist is the most
   // common thing to start, so `/` + Enter lands on it without moving down.
-  { get label() { return taskCopy('list'); }, detail: '- [ ]', apply: '- [ ] ', type: 'md-task' },
+  // It inserts the bare form — the notepad's default, no list dash needed.
+  { get label() { return taskCopy('list'); }, detail: '[ ]', apply: '[ ] ', type: 'md-task' },
   { label: '标题 1', detail: '#', apply: '# ', type: 'md-heading' },
   { label: '标题 2', detail: '##', apply: '## ', type: 'md-heading' },
   { label: '标题 3', detail: '###', apply: '### ', type: 'md-heading' },

@@ -73,6 +73,11 @@ interface TaskHit {
 /** A marker that opens the line on its own: `[ ] buy milk`, no list dash. */
 const BARE_TASK = /^[\t ]{0,4}\[([ xX-])\](?=[\t ]|$)/;
 
+/** True for a line that starts with a bare task marker (no list dash). */
+export function isBareTaskLine(text: string): boolean {
+  return BARE_TASK.test(text);
+}
+
 /** True inside a fenced/indented code block, where `[ ]` is literal. */
 function insideCode(state: EditorState, pos: number): boolean {
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
