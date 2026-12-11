@@ -30,16 +30,17 @@ try {
     const log = window.events = [];
     let deliver;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
+    const assistant = 'Paia';
     window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
     window.finch = {
       onMessage(fn) { deliver = fn; },
       postMessage(m) {
         log.push(m);
         queueMicrotask(() => {
-          if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes }); }
-          if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes });
+          if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes, assistant }); }
+          if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes, assistant });
           if (m.type === 'newNote') deliver({
-            type: 'note', notes, fresh: true,
+            type: 'note', notes, fresh: true, assistant,
             note: { ...note, id: 'fresh', title: '未命名笔记', markdown: '# 未命名笔记\n\n' },
           });
           if (m.type === 'pasteImage') deliver({ type: 'pastedImage', requestId: m.requestId, url: 'data:image/png;base64,' + m.data });
@@ -95,8 +96,21 @@ try {
   assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown),
     /^# 未命名笔记\n\n第一行$/);
   await page.getByRole('button', { name: 'Open note' }).click();
-  await page.getByText('My notes', { exact: true }).waitFor();
-  await page.getByText('AI-created', { exact: true }).waitFor();
+  // Creator filter as tabs, named after the current assistant.
+  const allTab = page.getByRole('tab', { name: 'All' });
+  await allTab.waitFor();
+  await page.getByRole('tab', { name: 'Mine' }).waitFor();
+  const byTab = page.getByRole('tab', { name: 'By Paia' });
+  await byTab.waitFor();
+  assert.equal(await allTab.getAttribute('aria-selected'), 'true');
+  const totalRows = await page.locator('.note-row').count();
+  await byTab.click();
+  await page.waitForFunction(() => document.querySelectorAll('.note-row').length === 1);
+  assert.match(await page.locator('.note-row .note-row-title').first().textContent(), /AI memo/);
+  await page.getByRole('tab', { name: 'Mine' }).click();
+  await page.waitForFunction((n) => document.querySelectorAll('.note-row').length === n, totalRows - 1);
+  await allTab.click();
+  await page.waitForFunction((n) => document.querySelectorAll('.note-row').length === n, totalRows);
   const firstRow = page.locator('.note-row').first();
 const rowGap = await page.locator('.note-row').evaluateAll((rows) => {
   const [a, b] = rows;

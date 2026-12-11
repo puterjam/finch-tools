@@ -9,6 +9,7 @@ let openPanel, execute, composerAction, panelsOpened = 0;
 const disposable = () => ({ dispose() {} });
 activate({
   storagePath, subscriptions: [], i18n: { t: () => '' },
+  app: { getInfo: async () => ({ assistantName: 'Paia' }) },
   ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
     async createPanel(options) { panelsOpened++; return { id: 'composer-panel', payload: options?.payload }; } },
   tools: { register(tool) { execute = tool.execute; return disposable(); } },
@@ -30,6 +31,7 @@ try {
   const a = panel('app-view'), b = panel('session-panel');
   await Promise.all([a.send('ready'), b.send('ready')]);
   const first = a.last('note').note;
+  assert.equal(a.last('note').assistant, 'Paia', 'The list filter needs the assistant name');
   assert.equal(b.last('note').note.id, first.id);
   assert.equal(b.last('note').notes.length, 1);
   a.send('save', { id: first.id, sequence: 1, markdown: '# First' });
