@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assets = new Map([['/', ['notepad.html', 'text/html']], ['/notepad.css', ['notepad.css', 'text/css']],
-  ['/codemirror.js', ['codemirror.js', 'text/javascript']], ['/notepad.js', ['notepad.js', 'text/javascript']]]);
+  ['/codemirror.js', ['codemirror.js', 'text/javascript']], ['/notepad.js', ['notepad.js', 'text/javascript']],
+  ['/fonts/inter-latin-wght-normal.woff2', ['fonts/inter-latin-wght-normal.woff2', 'font/woff2']]]);
 const server = createServer(async (req, res) => {
   const asset = assets.get(req.url);
   if (!asset) return res.writeHead(404).end();
@@ -157,6 +158,11 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
 // The toolbar title and the save status are the same font-medium as the panel.
 assert.equal(await page.locator('#noteTitle').evaluate((el) => getComputedStyle(el).fontWeight), '500');
 assert.equal(await page.locator('#saveStatus').evaluate((el) => getComputedStyle(el).fontWeight), '500');
+// The editor's prose is the bundled Inter: the woff2 is served from the
+// package and the text actually renders in it (CJK keeps the system fallback).
+await page.evaluate(() => document.fonts.ready);
+assert.equal(await page.evaluate(() => document.fonts.check('13px "Inter Notepad"')), true);
+assert.match(await page.locator('.cm-content').evaluate((el) => getComputedStyle(el).fontFamily), /Inter Notepad/);
   // Hovering a row swaps the timestamp for the delete action, in place.
   const secondRow = page.locator('.note-row').nth(1);
   await secondRow.hover();

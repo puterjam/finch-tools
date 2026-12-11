@@ -1,6 +1,6 @@
 {
   "name": "finch-notepad",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "A fast global notepad for quick memos in Finch — Markdown editor with image paste and tables, shared across all sessions, readable and writable by the AI.",
   "author": {
     "name": "PuterJam",
@@ -26,7 +26,7 @@
     "markdown"
   ],
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/index.js && esbuild src/codemirror.ts --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=dist/codemirror.js && esbuild src/notepad.ts --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=dist/notepad.js && node -e \"const fs=require('node:fs');fs.copyFileSync('src/notepad.html','dist/notepad.html');fs.copyFileSync('src/notepad.css','dist/notepad.css')\"",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/index.js && esbuild src/codemirror.ts --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=dist/codemirror.js && esbuild src/notepad.ts --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=dist/notepad.js && node tools/assets.mjs",
     "typecheck": "tsc --noEmit",
     "smoke": "node tools/smoke.mjs",
     "prepublishOnly": "npm run typecheck && npm run build && npm run smoke && npx @finchtoys/minitools doctor ."

@@ -8,6 +8,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 - **Quote into the chat.** Select text and tap the quote button — it lands in the Composer as a removable chip titled with the excerpt itself, with the note it came from attached for the AI.
 - **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By {assistant}** tab, separate from yours) and read existing ones.
 - **Favorites.** Every row leads with a file icon; hover it and the same spot turns into a bookmark. Click to favorite — the bookmark fills in and stays. The folder-bookmark button in the toolbar lists your favorites so you can jump straight to one.
+- **Inter for the prose.** The editor's body text is set in Inter (Latin subset, bundled with the tool, SIL Open Font License); Chinese falls back to your system font.
 
 Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fresh chat draft; in the right-side panel it goes into the current draft. Nothing is sent automatically.
 
@@ -32,6 +33,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - **框选引用到输入框。** 选中文字点一下引用按钮，进输入框的是一张可移除的引用卡片，标题就是选中的内容摘录，出处随卡片带给 AI。从左侧边栏引用会打开新对话草稿，不会自动发送。
 - **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里归到「由 {助手名} 创建」那一栏），也能读取已有记事。
 - **收藏。** 每行最左侧是一个文件图标，鼠标移上去同一个位置变成书签，点一下即收藏，书签变黄并常驻。工具栏的书签夹按钮会列出所有收藏，点一条直接跳过去。
+- **正文用 Inter。** 编辑器正文是随包发布的 Inter（拉丁子集，SIL Open Font License），中文仍回落到系统字体。
 
 记事以 Markdown 文件保存在本地。
 

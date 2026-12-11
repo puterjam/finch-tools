@@ -1,3 +1,14 @@
+/* Bundled Inter (Latin subset, variable weight, SIL OFL — see
+   assets/fonts/Inter-LICENSE.txt). CJK is not in this face, so Chinese keeps
+   falling back to the system font. */
+@font-face {
+  font-family: 'Inter Notepad';
+  src: url('fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Notepad page. Colors come from the platform-injected --finch-* tokens;
    the literals below are only first-paint fallbacks for opening the page
    directly in a browser (light, with a dark media query). */
@@ -25,7 +36,9 @@
   --muted: var(--np-text-2);
   --border: var(--np-border);
   --accent: var(--np-accent);
-  --md-editor-font-family: var(--finch-font-mono, ui-monospace, monospace);
+  /* The reused Writing editor reads this alias: prose in the bundled Inter,
+     with the host face behind it for CJK. Code spans keep the mono face. */
+  --md-editor-font-family: "Inter Notepad", var(--finch-font-body, -apple-system, "PingFang SC", sans-serif);
 }
 @media (prefers-color-scheme: dark) {
   :root {
