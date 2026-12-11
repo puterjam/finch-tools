@@ -34,18 +34,17 @@ try {
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
     window.hostResume = () => deliver({ type: 'resume' });
     window.aiEdit = (markdown) => deliver({ type: 'noteUpdated', note: { ...lastNote, updatedAt: (lastNote?.updatedAt ?? 0) + 60000, markdown } });
-    const assistant = 'Paia';
     window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
     window.finch = {
       onMessage(fn) { deliver = (m) => { if (m?.type === 'note') lastNote = m.note; fn(m); }; },
       postMessage(m) {
         log.push(m);
         queueMicrotask(() => {
-          if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes, assistant }); }
-          if (m.type === 'resume') deliver({ type: 'note', note: lastNote, notes, assistant, resume: true });
-          if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes, assistant });
+          if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes }); }
+          if (m.type === 'resume') deliver({ type: 'note', note: lastNote, notes, resume: true });
+          if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes });
           if (m.type === 'newNote') deliver({
-            type: 'note', notes, fresh: true, assistant,
+            type: 'note', notes, fresh: true,
             note: { ...note, id: 'fresh', title: '未命名笔记', markdown: '# 未命名笔记\n\n' },
           });
           if (m.type === 'pasteImage') deliver({ type: 'pastedImage', requestId: m.requestId, url: 'data:image/png;base64,' + m.data });
@@ -122,7 +121,8 @@ try {
   assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 'save').markdown),
     /^# 未命名笔记\n\n第一行$/);
   await page.getByRole('button', { name: 'Open note' }).click();
-  // Creator filter as tabs, named after the current assistant.
+  // Creator filter as tabs. Nothing is favorited yet, so there is no 「Starred」
+  // tab: a tab only appears when the list behind it has something to show.
   const allTab = page.getByRole('tab', { name: 'All' });
   await allTab.waitFor();
   // The panel has no title bar: the filter tabs and the close button share one
@@ -141,8 +141,10 @@ try {
     };
   }), { star: '0', icon: '1' }, 'A focused row still shows the file icon');
   await page.getByRole('tab', { name: 'Mine' }).waitFor();
-  const byTab = page.getByRole('tab', { name: 'By Paia' });
+  const byTab = page.getByRole('tab', { name: 'By Finch' });
   await byTab.waitFor();
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['All', 'Mine', 'By Finch'],
+    'No favorites yet, so no Starred tab');
   assert.equal(await allTab.getAttribute('aria-selected'), 'true');
   const totalRows = await page.locator('.note-row').count();
   await byTab.click();
@@ -207,13 +209,17 @@ assert.match(await page.evaluate(() => window.events.findLast((m) => m.type === 
 // The toolbar entry is a toggle, and Escape closes the panel from anywhere.
 await page.locator('#btnFind').click();
 assert.equal(await page.locator('.cm-panel.cm-search').count(), 0, 'A second click closes the panel');
+// ⌘F from outside the editor: the note list is open and would cover the
+// editor, so opening find has to dismiss it rather than build a panel behind.
 await page.locator('#btnNew').focus();
 await page.keyboard.press('ControlOrMeta+f');
 await page.locator('.cm-panel.cm-search').waitFor();
+assert.equal(await page.locator('#drawer').evaluate((el) => el.classList.contains('open')), false,
+  '⌘F dismisses the note list');
+assert.equal(await page.locator('.cm-panel.cm-search').isVisible(), true, 'The panel is not hidden behind the drawer');
 await page.keyboard.press('Escape');
 assert.equal(await page.locator('.cm-panel.cm-search').count(), 0, 'Esc closes it');
-// Replace-all is one undo step, exactly like typing over the text. The drawer
-// is open and covers the editor, so focus it instead of clicking through it.
+// Replace-all is one undo step, exactly like typing over the text.
 await page.locator('.cm-content').focus();
 await page.keyboard.press('ControlOrMeta+z');
 assert.match(await page.locator('.cm-content').textContent(), /未命名笔记/, 'Undo restores the replaced text');
@@ -231,6 +237,9 @@ assert.ok(Math.abs(findRows.field - findRows.all) <= 2, 'Replace-all shares the 
 assert.ok(findRows.option > findRows.all + 6, 'Options come after the replace row');
 await page.locator('#btnFind').click();
 await page.setViewportSize({ width: 380, height: 600 });
+// Every find entry point dismisses the list; the row assertions below need it
+// open again.
+await page.getByRole('button', { name: 'Open note' }).click();
 await page.locator('.cm-content').focus();
 await page.locator('#btnFav').click();
 await page.waitForTimeout(120);
@@ -298,6 +307,14 @@ assert.equal(panelTitles.at(-1), '未命名笔记', 'A new blank note renames th
   await page.waitForFunction(() => document.querySelector('.note-row.fav') !== null);
   assert.deepEqual(await page.evaluate(() => window.events.filter((m) => m.type === 'toggleFav').at(-1)),
     { type: 'toggleFav', id: 'one', fav: true });
+  // Favoriting is what conjures the Starred tab — and it lists just that note.
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), ['All', 'Starred', 'Mine', 'By Finch']);
+  const rowsWithFav = await page.locator('.note-row').count();
+  await page.getByRole('tab', { name: 'Starred' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.note-row').length === 1);
+  assert.match(await page.locator('.note-row .note-row-title').first().textContent(), /Selected words here/);
+  await page.getByRole('tab', { name: 'All' }).click();
+  await page.waitForFunction((n) => document.querySelectorAll('.note-row').length === n, rowsWithFav);
   await page.mouse.move(2, 2);
   assert.equal(await opacityOf(page.locator('.note-row.fav .note-row-icon')), '0', 'A favorite keeps the bookmark, not the file icon');
   assert.equal(await page.locator('.note-row.fav .note-row-fav svg').evaluate((el) => getComputedStyle(el).fill),
@@ -483,7 +500,7 @@ const firstCheckbox = boxes.first();
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').length), titlesBefore + 1, 'A resume re-applies the tab title');
   assert.deepEqual(errors, []);
-  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets and editable tasks.');
+  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks and find/replace.');
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.close(resolve));

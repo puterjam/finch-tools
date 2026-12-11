@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由{name}创建', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By {name}', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -223,16 +223,22 @@ function bind(note: Note, resume: boolean): void {
   syncPanelTitle(resume); renderList(); report('saved');
 }
 
-type Filter = 'all' | 'user' | 'ai';
+type Filter = 'all' | 'fav' | 'user' | 'ai';
 let filter: Filter = 'all';
-let assistantName = '';
 
 function renderTabs(): void {
-  const tabs: Array<[Filter, string]> = [
-    ['all', t('all')],
-    ['user', t('tabMine')],
-    ['ai', t('tabBy').replace('{name}', assistantName || 'AI')],
-  ];
+  // A tab only earns its place when the list behind it has something to show:
+  // no favourites, no 「收藏」; nothing the assistant wrote, no 「由 Finch 创建」.
+  // 全部 always stays, so the row never collapses to nothing.
+  const counts = {
+    fav: notes.filter((note) => note.fav).length,
+    user: notes.filter((note) => note.source === 'user').length,
+    ai: notes.filter((note) => note.source === 'ai').length,
+  };
+  const tabs: Array<[Filter, string]> = [['all', t('all')]];
+  if (counts.fav) tabs.push(['fav', t('favTab')]);
+  if (counts.user) tabs.push(['user', t('tabMine')]);
+  if (counts.ai) tabs.push(['ai', t('tabBy')]);
   drawerTabs.replaceChildren();
   for (const [value, labelText] of tabs) {
     const tab = document.createElement('button');
@@ -257,11 +263,18 @@ function renderList(): void {
   const active = document.activeElement as HTMLElement | null;
   const focusedId = active?.dataset.noteId;
   const focusedMark = active?.classList.contains('note-row-fav') === true;
+  // Un-favoriting the last note (or an empty filter restored from storage)
+  // must not leave the list pointing at a tab that is no longer on screen.
+  if (filter === 'fav' && !notes.some((note) => note.fav)) filter = 'all';
+  if (filter === 'user' && !notes.some((note) => note.source === 'user')) filter = 'all';
+  if (filter === 'ai' && !notes.some((note) => note.source === 'ai')) filter = 'all';
   renderTabs();
   drawerList.replaceChildren();
   // One flat, filtered list: the tabs already say who created what, so group
   // headers would just repeat the tab label.
-  const visible = notes.filter((note) => filter === 'all' || note.source === filter);
+  const visible = filter === 'all' ? notes
+    : filter === 'fav' ? notes.filter((note) => note.fav)
+      : notes.filter((note) => note.source === filter);
   if (!visible.length) {
     const empty = document.createElement('p');
     empty.className = 'drawer-empty';
@@ -447,6 +460,17 @@ function closeDrawer(restore: boolean): void {
   if (restore) listButton.focus();
 }
 
+// The find bar is the editor's own panel, docked at the bottom of the editing
+// surface. Open it only after anything covering that surface is gone, or ⌘F
+// from the note list would build a panel behind the drawer.
+function openFind(replace = false): void {
+  if (!editor) return;
+  closePopup();
+  closeFavMenu();
+  closeDrawer(false);
+  editor.toggleFind(replace);
+}
+
 async function pasteImage(file: File): Promise<string> {
   if (!api) throw new Error('No bridge');
   uploads++;
@@ -540,7 +564,6 @@ if (api) {
       case 'resume': request('resume'); break;
       case 'note':
         notes = m.notes as Meta[];
-        if (typeof m.assistant === 'string' && m.assistant) assistantName = m.assistant;
         bind(m.note as Note, m.resume === true);
         if (!favMenu.hidden) renderFavMenu();
         if (m.fresh === true) editor?.focusEnd();
@@ -609,7 +632,7 @@ newButton.addEventListener('click', () => {
 });
 listButton.addEventListener('click', openDrawer);
 favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
-findButton.addEventListener('click', () => editor?.toggleFind());
+findButton.addEventListener('click', () => openFind());
 drawerClose.addEventListener('click', () => closeDrawer(true));
 backdrop.addEventListener('click', () => closeDrawer(true));
 retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
@@ -656,14 +679,14 @@ document.addEventListener('focusout', hideTip);
 window.addEventListener('scroll', hideTip, true);
 // Find & replace. CodeMirror's own keymap covers Mod-F (and Mod-Alt-F for the
 // replacement field) while focus is inside the editor or its search panel; this
-// fallback covers the rest of the page — the toolbar, the drawer, a disabled
-// editor — where the shortcut would otherwise be a no-op.
+// fallback covers the rest of the page — the toolbar, the note list, a focused
+// row — where the shortcut would otherwise be a no-op.
 document.addEventListener('keydown', (event) => {
   if (!(event.metaKey || event.ctrlKey) || event.shiftKey) return;
   if (event.key.toLowerCase() !== 'f' || !editor) return;
   if (editorRoot.contains(event.target as Node)) return;
   event.preventDefault();
-  editor.toggleFind(event.altKey);
+  openFind(event.altKey);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -686,5 +709,5 @@ updateLabels();
 syncToolbarHeight();
 try {
   const stored = localStorage.getItem('notepad.filter');
-  if (stored === 'all' || stored === 'user' || stored === 'ai') filter = stored;
+  if (stored === 'all' || stored === 'fav' || stored === 'user' || stored === 'ai') filter = stored;
 } catch { /* storage may be unavailable */ }

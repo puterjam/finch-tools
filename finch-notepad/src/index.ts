@@ -183,19 +183,12 @@ export function activate(ctx: finch.MiniToolContext): void {
     }
     state.id = note.id;
     state.ready = true;
-    // Best-effort: an older host may not expose app info, and the creator
-    // filter can fall back to a generic label instead of breaking the message.
-    let assistant = '';
-    try { assistant = (await ctx.app?.getInfo())?.assistantName ?? ''; } catch { assistant = ''; }
     send(state, {
       type: 'note',
       note,
       notes: sorted(index),
       resume: type === 'resume',
       fresh: type === 'newNote',
-      // The list's creator filter names the assistant, so it never says a
-      // generic "AI" that does not match this user's setup.
-      assistant,
     });
   }
   async function deleteNote(state: PanelState, id: unknown): Promise<void> {

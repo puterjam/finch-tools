@@ -33,7 +33,7 @@ try {
   const a = panel('app-view'), b = panel('session-panel');
   await Promise.all([a.send('ready'), b.send('ready')]);
   const first = a.last('note').note;
-  assert.equal(a.last('note').assistant, 'Paia', 'The list filter needs the assistant name');
+  assert.equal('assistant' in a.last('note'), false, 'The creator tab is a fixed label, not the assistant name');
   assert.equal(b.last('note').note.id, first.id);
   assert.equal(b.last('note').notes.length, 1);
   a.send('save', { id: first.id, sequence: 1, markdown: '# First' });
