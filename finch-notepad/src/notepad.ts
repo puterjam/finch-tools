@@ -7,8 +7,8 @@ interface Meta { id: string; title: string; source: 'user' | 'ai'; updatedAt: nu
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', comment: '补充说明（可留空）', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', comment: 'Add a comment (optional)', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', mine: '我的记事', ai: 'AI 创建', new: '新建记事', close: '关闭', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', mine: 'My notes', ai: 'AI-created', new: 'New note', close: 'Close', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -26,9 +26,8 @@ const backdrop = byId('drawerBackdrop');
 const drawerClose = byId<HTMLButtonElement>('drawerClose');
 const drawerList = byId('drawerList');
 const retry = byId<HTMLButtonElement>('retry');
-const popup = byId('quotePopup');
-const comment = byId<HTMLInputElement>('quoteInput');
-const send = byId<HTMLButtonElement>('quoteSend');
+const popup = byId<HTMLButtonElement>('quotePopup');
+const quoteLabel = byId('quoteLabel');
 let current: Note | undefined;
 let notes: Meta[] = [];
 let editor: Editor | undefined;
@@ -94,10 +93,11 @@ function updateLabels(): void {
   document.documentElement.lang = locale;
   document.title = t('app');
   label(listButton, 'list'); label(newButton, 'new'); label(drawerClose, 'close');
-  label(editorRoot, 'editor'); label(send, scope === 'appView' ? 'chat' : 'quote');
+  label(editorRoot, 'editor');
+  const quoteKey = scope === 'appView' ? 'chat' : 'quote';
+  label(popup, quoteKey);
+  quoteLabel.textContent = t(quoteKey);
   byId('drawerTitle').textContent = t('list');
-  comment.placeholder = t('comment');
-  comment.setAttribute('aria-label', t('comment'));
   retry.textContent = t('retry');
   status.textContent = t(statusKey);
   updateTitle(); renderList();
@@ -237,7 +237,6 @@ function offerQuote(): void {
     const selection = editor?.getSelection();
     if (!selection?.text.trim() || switching || !drawer.inert) { closePopup(); return; }
     picker = selection;
-    comment.value = '';
     popup.classList.remove('hidden');
     const margin = 8;
     const { offsetWidth: w, offsetHeight: h } = popup;
@@ -252,21 +251,23 @@ function closePopup(): void {
   picker = undefined;
 }
 async function quote(): Promise<void> {
-  if (!picker || !current || !api || send.disabled) return;
-  const src = current.path.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const body = picker.text.replace(/\[\/quote\]/gi, '[&#47;quote]');
-  const text = `[quote src="${src}"]${body}[/quote]${comment.value.trim() ? `\n${comment.value.trim()}` : ''}`;
-  send.disabled = true;
+  if (!picker || !current || !api || popup.disabled) return;
+  // Quote as literal blockquote text rather than a `[quote]` token: the
+  // composer's token chip only shows its type name ("引用"), while a memo
+  // quote is useful precisely because the excerpt itself is visible.
+  const body = picker.text.trim().split('\n').map((line) => `> ${line}`).join('\n');
+  const text = `${body}\n> — ${current.title || t('untitled')}`;
+  popup.disabled = true;
   try {
     if (scope === 'home' || scope === 'session') {
       if (typeof api.composer?.fillText === 'function') await api.composer.fillText(text, { mode: 'append' });
-      else await api.composer.addContexts([{ type: 'annotation', label: current.title || t('untitled'), promptText: picker.text, note: comment.value.trim() || undefined }]);
+      else await api.composer.addContexts([{ type: 'annotation', label: current.title || t('untitled'), promptText: picker.text }]);
     } else {
       await api.navigation.openChat({ text });
     }
     closePopup();
   } catch (error) { report('quoteFailed', String(error)); }
-  finally { send.disabled = false; }
+  finally { popup.disabled = false; }
 }
 
 if (api) {
@@ -317,7 +318,7 @@ retry.addEventListener('click', () => editor ? save(editor.getValue()) : request
 editorRoot.addEventListener('mouseup', offerQuote);
 editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isComposing) offerQuote(); });
 editorRoot.addEventListener('scroll', closePopup, true);
-popup.addEventListener('submit', (e) => { e.preventDefault(); void quote(); });
+popup.addEventListener('click', () => { void quote(); });
 window.addEventListener('resize', closePopup);
 document.addEventListener('pointerdown', (e) => { if (!popup.contains(e.target as Node)) closePopup(); });
 document.addEventListener('keydown', (e) => {

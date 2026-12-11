@@ -51,10 +51,14 @@ try {
   await line.click();
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+End');
+  // The affordance is a single button — no comment field to fill in.
+  assert.equal(await page.locator('#quotePopup input, #quotePopup textarea').count(), 0);
   await page.getByRole('button', { name: 'Quote in composer' }).click();
   const draft = await page.evaluate(() => window.events.find((m) => m.type === 'draft'));
   assert.equal(draft.options.mode, 'append');
-  assert.match(draft.text, /\[quote src="\/notes\/one\.md"\]Selected words here\[\/quote\]/);
+  assert.match(draft.text, /^> Selected words here$/m, 'The quote shows the excerpt itself');
+  assert.match(draft.text, /^> — Selected words here$/m, '…and credits the note it came from');
+  assert.ok(!draft.text.includes('[quote'), 'No opaque quote token');
   await page.evaluate(() => window.setScope('appView'));
   await line.click();
   await page.keyboard.press('Home');
