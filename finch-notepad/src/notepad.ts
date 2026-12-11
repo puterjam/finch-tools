@@ -252,18 +252,29 @@ function closePopup(): void {
 }
 async function quote(): Promise<void> {
   if (!picker || !current || !api || popup.disabled) return;
-  // Quote as literal blockquote text rather than a `[quote]` token: the
-  // composer's token chip only shows its type name ("引用"), while a memo
-  // quote is useful precisely because the excerpt itself is visible.
+  // Session/Home: a real annotation chip. `label` is what the chip shows, so
+  // it carries the excerpt itself instead of the generic "引用" word; the
+  // full selection rides in `promptText` and the note's origin in `reminder`
+  // (model-facing only). `path` is deliberately omitted — notes live outside
+  // the workspace, which the annotation contract would reject.
+  const excerpt = picker.text.trim().replace(/\s+/g, ' ');
+  const label = excerpt.length > 42 ? `${excerpt.slice(0, 42)}…` : excerpt;
+  const reminder = `来自记事本「${current.title || t('untitled')}」：${current.path}`;
+  // App View has no Composer to attach a chip to, so it opens a chat draft
+  // with the excerpt as an ordinary blockquote.
   const body = picker.text.trim().split('\n').map((line) => `> ${line}`).join('\n');
-  const text = `${body}\n> — ${current.title || t('untitled')}`;
+  const draft = `${body}\n> — ${current.title || t('untitled')}`;
   popup.disabled = true;
   try {
     if (scope === 'home' || scope === 'session') {
-      if (typeof api.composer?.fillText === 'function') await api.composer.fillText(text, { mode: 'append' });
-      else await api.composer.addContexts([{ type: 'annotation', label: current.title || t('untitled'), promptText: picker.text }]);
+      await api.composer.addContexts([{
+        type: 'annotation',
+        label,
+        promptText: picker.text,
+        reminder,
+      }]);
     } else {
-      await api.navigation.openChat({ text });
+      await api.navigation.openChat({ text: draft });
     }
     closePopup();
   } catch (error) { report('quoteFailed', String(error)); }

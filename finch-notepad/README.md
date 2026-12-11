@@ -5,7 +5,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 - **Opens where you left off.** Every time you open Notepad it goes straight back to the note you were editing. No file picker, no home screen.
 - **Two actions only.** New note, and the notes list. That's the whole interface — plus a full Markdown editor with tables and image paste.
 - **Global, not per-session.** Notes live outside any conversation or Space, so the same memo is there no matter where you open Notepad (sidebar App View or the right-side Panel).
-- **Quote into the chat.** Select text and tap the quote button — the excerpt goes into the Composer as a blockquote, credited to the note, ready to send.
+- **Quote into the chat.** Select text and tap the quote button — it lands in the Composer as a removable chip titled with the excerpt itself, with the note it came from attached for the AI.
 - **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (marked as **AI notes** in the list, separate from yours) and read existing ones.
 
 Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fresh chat draft; in the right-side panel it goes into the current draft. Nothing is sent automatically.
@@ -28,7 +28,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - **每次回到上次的记事。** 打开记事本直接继续上次编辑的内容，没有文件选择器，没有首页。
 - **只有两个操作。** 新建记事、记事列表，就是全部界面 —— 加上一个支持表格和图片粘贴的完整 Markdown 编辑器。
 - **全局打通，不区分会话。** 记事不属于任何会话或空间，无论从哪里打开（侧边栏 App View 或右侧面板）都是同一份。
-- **框选引用到输入框。** 选中文字点一下引用按钮，原文以引用块进输入框并注明出处，直接发送即可。从左侧边栏引用会打开新对话草稿，不会自动发送。
+- **框选引用到输入框。** 选中文字点一下引用按钮，进输入框的是一张可移除的引用卡片，标题就是选中的内容摘录，出处随卡片带给 AI。从左侧边栏引用会打开新对话草稿，不会自动发送。
 - **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里单独标记为 **AI 记录**），也能读取已有记事。
 
 记事以 Markdown 文件保存在本地。

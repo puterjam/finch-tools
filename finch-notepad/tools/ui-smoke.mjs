@@ -41,7 +41,10 @@ try {
           if (m.type === 'pasteImage') deliver({ type: 'pastedImage', requestId: m.requestId, url: 'data:image/png;base64,' + m.data });
         });
       },
-      composer: { async fillText(text, options) { log.push({ type: 'draft', text, options }); } },
+      composer: {
+        async fillText(text, options) { log.push({ type: 'draft', text, options }); },
+        async addContexts(contexts, options) { log.push({ type: 'contexts', contexts, options }); },
+      },
       navigation: { async openChat({ text }) { log.push({ type: 'chat', text }); } },
     };
   });
@@ -56,11 +59,15 @@ try {
   assert.equal(await page.locator('#quotePopup input, #quotePopup textarea').count(), 0);
   assert.equal(await page.locator('#quotePopup svg').count(), 0);
   await page.getByRole('button', { name: 'Quote in composer' }).click();
-  const draft = await page.evaluate(() => window.events.find((m) => m.type === 'draft'));
-  assert.equal(draft.options.mode, 'append');
-  assert.match(draft.text, /^> Selected words here$/m, 'The quote shows the excerpt itself');
-  assert.match(draft.text, /^> — Selected words here$/m, '…and credits the note it came from');
-  assert.ok(!draft.text.includes('[quote'), 'No opaque quote token');
+  // A real annotation chip: the chip title is the excerpt, not "引用".
+  const contexts = await page.evaluate(() => window.events.find((m) => m.type === 'contexts'));
+  const [annotation] = contexts.contexts;
+  assert.equal(annotation.type, 'annotation');
+  assert.equal(annotation.label, 'Selected words here');
+  assert.equal(annotation.promptText, 'Selected words here');
+  assert.match(annotation.reminder, /Selected words here/);
+  assert.ok(!annotation.path, 'Notes live outside the workspace, so no path');
+  assert.equal(contexts.options?.text, undefined, 'Annotation tokens cannot mix with text');
   await page.evaluate(() => window.setScope('appView'));
   await line.click();
   await page.keyboard.press('Home');
