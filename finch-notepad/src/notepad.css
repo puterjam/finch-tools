@@ -12,6 +12,7 @@
   --np-hover: var(--finch-bg-hover, rgba(0, 0, 0, 0.05));
   --np-star: var(--finch-warning, #e5a50a);
   --np-radius: var(--finch-radius-md, 8px);
+  --np-radius-sm: var(--finch-radius-sm, 6px);
   --np-shadow: var(--finch-shadow-sm, 0 2px 10px rgba(0, 0, 0, 0.12));
   /* The reused Writing editor reads these semantic aliases. */
   --bg: var(--np-bg);
@@ -217,7 +218,7 @@ body {
   width: 100%;
   padding: 7px 9px;
   border: 0;
-  border-radius: var(--np-radius);
+  border-radius: var(--np-radius-sm);
   background: transparent;
   color: var(--np-text);
   text-align: left;
@@ -274,8 +275,9 @@ body {
 
 /* The left slot is one fixed 16px cell: a note reads with a file icon, and
    that same cell turns into the star under the pointer (or stays a filled
-   star once favorited). Fixed cell, not a swap in flow, so the title never
-   shifts when the pointer arrives. */
+   star once favorited). Both layers sit in the same grid cell and fade, so
+   the title never shifts; the star keeps its place in the tab order and
+   shows itself when it takes focus from the keyboard. */
 .note-row-mark {
   display: grid;
   flex: 0 0 16px;
@@ -291,25 +293,32 @@ body {
   place-items: center;
   width: 16px;
   height: 16px;
+  transition: opacity 0.12s ease;
 }
 .note-row-icon svg, .note-row-fav svg { width: 14px; height: 14px; }
+/* Decorative: the row handles the click, and the star underneath must be able
+   to receive its own. */
+.note-row-icon { pointer-events: none; }
 .note-row-fav {
-  display: none;
   padding: 0;
   border: 0;
   border-radius: 4px;
   background: transparent;
   color: var(--np-text-3);
   cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
 }
 .note-row-fav svg { fill: none; }
-.note-row:hover .note-row-icon,
-.note-row:focus-within .note-row-icon { display: none; }
-.note-row:hover .note-row-fav,
-.note-row:focus-within .note-row-fav { display: grid; }
+/* Hover, not focus: opening the list focuses the current row, and that must
+   still read as a note (file icon), not as a star already on offer. */
+.note-row:hover .note-row-icon { opacity: 0; }
+.note-row:hover .note-row-fav { opacity: 1; pointer-events: auto; }
+.note-row-fav:focus-visible { opacity: 1; pointer-events: auto; }
+.note-row:has(.note-row-fav:focus-visible) .note-row-icon { opacity: 0; }
 .note-row-fav:hover { color: var(--np-star); }
-.note-row.fav .note-row-icon { display: none; }
-.note-row.fav .note-row-fav { display: grid; color: var(--np-star); }
+.note-row.fav .note-row-icon { opacity: 0; }
+.note-row.fav .note-row-fav { opacity: 1; pointer-events: auto; color: var(--np-star); }
 .note-row.fav .note-row-fav svg { fill: currentColor; }
 
 /* ---- Favorites menu (the toolbar star) ---- */

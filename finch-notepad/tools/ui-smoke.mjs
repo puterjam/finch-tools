@@ -106,6 +106,16 @@ try {
   // Creator filter as tabs, named after the current assistant.
   const allTab = page.getByRole('tab', { name: 'All' });
   await allTab.waitFor();
+  // Opening the list focuses a row. That focus must read as a note (file
+  // icon), not as a star already on offer — the swap is hover-only.
+  assert.deepEqual(await page.evaluate(() => {
+    const el = document.activeElement;
+    if (!el?.classList.contains('note-row')) return null;
+    return {
+      star: getComputedStyle(el.querySelector('.note-row-fav')).opacity,
+      icon: getComputedStyle(el.querySelector('.note-row-icon')).opacity,
+    };
+  }), { star: '0', icon: '1' }, 'A focused row still shows the file icon');
   await page.getByRole('tab', { name: 'Mine' }).waitFor();
   const byTab = page.getByRole('tab', { name: 'By Paia' });
   await byTab.waitFor();
@@ -140,16 +150,23 @@ assert.equal(rowGap, 4, 'Rows keep a 4px gap so hover/active blocks do not merge
   // Left slot: file icon at rest, the same cell becomes the star on hover, and
   // a favorited note keeps a filled yellow star instead of the icon.
   const markRow = page.locator('.note-row').first();
-  assert.equal(await markRow.locator('.note-row-icon').isVisible(), true);
-  assert.equal(await markRow.locator('.note-row-fav').isVisible(), false);
+  const opacityOf = (locator) => locator.evaluate((el) => getComputedStyle(el).opacity);
+  // Park the pointer off the list first: the row that slid up into the click
+  // position is still hovered, and the fade takes a frame to settle.
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(200);
+  assert.equal(await opacityOf(markRow.locator('.note-row-icon')), '1');
+  assert.equal(await opacityOf(markRow.locator('.note-row-fav')), '0');
   await markRow.hover();
-  assert.equal(await markRow.locator('.note-row-fav').isVisible(), true);
+  await page.waitForTimeout(200);
+  assert.equal(await opacityOf(markRow.locator('.note-row-fav')), '1');
+  assert.equal(await opacityOf(markRow.locator('.note-row-icon')), '0');
   await markRow.locator('.note-row-fav').click();
   await page.waitForFunction(() => document.querySelector('.note-row.fav') !== null);
   assert.deepEqual(await page.evaluate(() => window.events.filter((m) => m.type === 'toggleFav').at(-1)),
     { type: 'toggleFav', id: 'one', fav: true });
   await page.mouse.move(2, 2);
-  assert.equal(await page.locator('.note-row.fav .note-row-icon').isVisible(), false, 'A favorite keeps the star, not the file icon');
+  assert.equal(await opacityOf(page.locator('.note-row.fav .note-row-icon')), '0', 'A favorite keeps the star, not the file icon');
   assert.equal(await page.locator('.note-row.fav .note-row-fav svg').evaluate((el) => getComputedStyle(el).fill),
     'rgb(229, 165, 10)', 'The star fills yellow');
   // The toolbar star lists what was favorited, and picks it.
