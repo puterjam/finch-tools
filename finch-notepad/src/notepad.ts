@@ -152,7 +152,7 @@ function hideTip(): void {
 // A bubble that appears the instant the pointer crosses a button is noise: the
 // toolbar is a row of icons and you sweep across it on the way somewhere else.
 // Every tip waits a beat of resting on the same control.
-const TIP_DELAY = 600;
+const TIP_DELAY = 300;
 let tipTimer = 0;
 let tipTarget: HTMLElement | null = null;
 function queueTip(target: HTMLElement | null): void {
