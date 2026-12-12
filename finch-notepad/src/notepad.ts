@@ -209,6 +209,9 @@ function request(type: 'ready' | 'newNote' | 'openNote' | 'resume', id?: string)
   if (uploads) { report('pasting'); return; }
   if (failed && dirty && editor) save(editor.getValue());
   closePopup();
+  // Leave the note the way we found it: caret and scroll offset are stored
+  // before the document is swapped out.
+  if (type === 'openNote' || type === 'newNote') storeView();
   setSwitching(true);
   report('loading');
   api.postMessage({ type, id });
@@ -223,6 +226,43 @@ function save(markdown: string): void {
   report('saving');
   api.postMessage({ type: 'save', id: current.id, sequence: ++sequence, markdown });
 }
+// Where the reader left each note: the scroll offset and the selection, kept
+// per note so switching away and back returns to the same line instead of the
+// top. `localStorage` because the host may re-mount the page between switches.
+interface ViewState { top: number; anchor: number; head: number }
+const VIEW_KEY = 'notepad.view';
+function loadViews(): Record<string, ViewState> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as Record<string, ViewState>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+const views = loadViews();
+let viewTimer = 0;
+function storeView(): void {
+  clearTimeout(viewTimer);
+  viewTimer = 0;
+  if (!current || !editor) return;
+  const state = editor.getViewState();
+  // A range selection is not a place to come back to: keeping only the caret
+  // means the next keystroke types instead of replacing text the user had
+  // highlighted before they left.
+  views[current.id] = { top: state.top, anchor: state.head, head: state.head };
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify(views)); } catch { /* storage may be unavailable */ }
+}
+/** Debounced: scrolling and typing both move the saved point, and neither is
+ *  worth a write per event. */
+function rememberView(): void {
+  clearTimeout(viewTimer);
+  viewTimer = window.setTimeout(storeView, 250);
+}
+function restoreView(id: string): boolean {
+  const saved = views[id];
+  if (!saved || !editor) return false;
+  editor.applyViewState(saved);
+  return true;
+}
+
 function bind(note: Note, resume: boolean): void {
   const changed = current?.id !== note.id || !editor;
   current = note;
@@ -247,6 +287,9 @@ function bind(note: Note, resume: boolean): void {
       },
     });
     editor.setFontSize(hostFontSize());
+    // A different note: put the reader back where they left it (a brand-new
+    // page has nothing saved and lands at the top; `fresh` moves the caret).
+    restoreView(note.id);
   } else {
     editor?.setValue(note.markdown);
   }
@@ -780,11 +823,15 @@ favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : clo
 findButton.addEventListener('click', () => openFind());
 backdrop.addEventListener('click', () => closeDrawer(true));
 retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
-editorRoot.addEventListener('mouseup', offerQuote);
-editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isComposing) offerQuote(); });
-editorRoot.addEventListener('scroll', closePopup, true);
+editorRoot.addEventListener('mouseup', () => { offerQuote(); rememberView(); });
+editorRoot.addEventListener('keyup', (e) => { if (e.key !== 'Escape' && !e.isComposing) offerQuote(); rememberView(); });
+editorRoot.addEventListener('scroll', () => { closePopup(); rememberView(); }, true);
 popup.addEventListener('click', () => { void quote(); });
 window.addEventListener('resize', () => { closePopup(); syncToolbarHeight(); applyDock(); });
+// A caret moved with the keyboard (arrows, Home/End, find) changes the saved
+// position without a keyup on the editor surface.
+document.addEventListener('selectionchange', rememberView);
+window.addEventListener('pagehide', storeView);
 // Coming back to the front (the Composer button re-opens the same single panel)
 // can leave the host's tab label at the tool name, so re-apply ours.
 window.addEventListener('focus', () => syncPanelTitle(true));

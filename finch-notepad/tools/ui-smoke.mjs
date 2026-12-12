@@ -27,6 +27,10 @@ try {
       updatedAt: Date.now(), markdown: 'Selected words here\n\n| Item | Count |\n| --- | --- |\n| A | 2 |' };
     const ai = { ...note, id: 'two', source: 'ai', title: 'AI memo', markdown: 'AI memo' };
     const second = { ...note, id: 'three', title: 'Second memo', markdown: 'Second memo' };
+    // Long enough to scroll: the scroll position is part of what a note
+    // remembers when you switch away and back.
+    const long = { ...note, id: 'long', title: 'Long note',
+      markdown: Array.from({ length: 140 }, (_, i) => `Line ${i + 1}`).join('\n') };
     const notes = [note, second, ai];
     const log = window.events = [];
     let deliver;
@@ -37,6 +41,7 @@ try {
     window.aiEdit = (markdown) => deliver({ type: 'noteUpdated', note: { ...lastNote, updatedAt: (lastNote?.updatedAt ?? 0) + 60000, markdown } });
     window.failSave = () => deliver({ type: 'saveError', id: lastSave.id, sequence: lastSave.sequence, message: 'disk full' });
     window.showMarkdown = (markdown) => deliver({ type: 'note', note: { ...note, id: 'tasks', markdown }, notes });
+    window.openNoteById = (id) => window.finch.postMessage({ type: 'openNote', id });
     window.finch = {
       onMessage(fn) { deliver = (m) => { if (m?.type === 'note') lastNote = m.note; fn(m); }; },
       postMessage(m) {
@@ -45,7 +50,7 @@ try {
         queueMicrotask(() => {
           if (m.type === 'ready') { window.setScope('session'); deliver({ type: 'note', note, notes }); }
           if (m.type === 'resume') deliver({ type: 'note', note: lastNote, notes, resume: true });
-          if (m.type === 'openNote') deliver({ type: 'note', note: ai, notes });
+          if (m.type === 'openNote') deliver({ type: 'note', note: m.id === 'long' ? long : notes.find((n) => n.id === m.id) ?? ai, notes });
           if (m.type === 'newNote') deliver({
             type: 'note', notes, fresh: true,
             note: { ...note, id: 'fresh', title: '未命名笔记', markdown: '# 未命名笔记\n\n' },
@@ -265,6 +270,39 @@ assert.equal(await page.locator('.cm-panel.cm-search').count(), 0);
 await page.locator('.cm-content').focus();
 await page.keyboard.press('ControlOrMeta+z');
 assert.match(await page.locator('.cm-content').textContent(), /未命名笔记/, 'Undo restores the replaced text');
+// Switching notes keeps the reader's place: the caret line and the scroll
+// offset come back when the same note is opened again.
+await page.evaluate(() => window.openNoteById('long'));
+// CodeMirror only renders the visible slice, so "the note is long" is measured
+// on the scroller, not on the number of `.cm-line` elements.
+await page.waitForFunction(() => (document.querySelector('.cm-scroller')?.scrollHeight ?? 0) > 1500);
+await page.evaluate(() => { document.querySelector('.cm-scroller').scrollTop = 900; });
+await page.waitForTimeout(150);
+// Click a line that is already in view: Playwright's own click would scroll the
+// element into view and move the offset we are about to measure.
+const scrollerBox = await page.locator('.cm-scroller').boundingBox();
+await page.mouse.click(scrollerBox.x + 80, scrollerBox.y + 120);
+await page.waitForTimeout(350);
+const leftAt = await page.evaluate(() => ({
+  top: document.querySelector('.cm-scroller').scrollTop,
+  line: document.querySelector('.cm-activeLine')?.textContent,
+}));
+assert.ok(leftAt.top > 800, `The long note really scrolled: ${leftAt.top}`);
+await page.evaluate(() => window.openNoteById('three'));
+await page.waitForFunction(() => document.querySelector('.cm-content').textContent?.includes('Second memo'));
+await page.evaluate(() => window.openNoteById('long'));
+await page.waitForFunction(() => (document.querySelector('.cm-scroller')?.scrollHeight ?? 0) > 1500);
+await page.waitForTimeout(250);
+const backAt = await page.evaluate(() => ({
+  top: document.querySelector('.cm-scroller').scrollTop,
+  line: document.querySelector('.cm-activeLine')?.textContent,
+}));
+assert.ok(Math.abs(backAt.top - leftAt.top) < 40, `Scroll restored: ${leftAt.top} → ${backAt.top}`);
+assert.equal(backAt.line, leftAt.line, 'The caret comes back on the same line');
+// A different note still opens at its own place, not the previous one's.
+await page.evaluate(() => window.openNoteById('three'));
+await page.waitForFunction(() => document.querySelector('.cm-content').textContent?.includes('Second memo'));
+assert.equal(await page.evaluate(() => document.querySelector('.cm-scroller').scrollTop), 0, 'A short note is not scrolled');
 // A narrow panel must not strand a control on a line of its own: the replace
 // buttons stay with their field and the option checkboxes follow them.
 await page.setViewportSize({ width: 300, height: 600 });
@@ -314,7 +352,8 @@ assert.equal(await page.locator('.cm-content').evaluate((el) => getComputedStyle
 // The Panel tab is labelled with the open note, not the tool name.
 const panelTitles = await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').map((m) => m.title));
 assert.ok(panelTitles.includes('Selected words here'), 'The first note names the tab');
-assert.equal(panelTitles.at(-1), '未命名笔记', 'A new blank note renames the tab');
+assert.ok(panelTitles.indexOf('未命名笔记') > panelTitles.indexOf('Selected words here'),
+  'A new blank note renames the tab');
   // Hovering a row swaps the timestamp for the row actions, in place.
   const secondRow = page.locator('.note-row').nth(1);
   await secondRow.hover();

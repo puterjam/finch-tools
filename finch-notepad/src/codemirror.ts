@@ -70,6 +70,10 @@ interface MarkdownEditorHandle {
   getSelection(): EditorSelectionInfo | null;
   hasFocus(): boolean;
   focus(): void;
+  /** Scroll offset plus selection, in document positions. */
+  getViewState(): { top: number; anchor: number; head: number };
+  /** Put that state back (clamped to the current document). */
+  applyViewState(state: { top: number; anchor: number; head: number }): void;
   /** Focus with the caret at the very end — a new note starts blank below its
    *  heading, and typing there must not land before the heading text. */
   focusEnd(): void;
@@ -4116,6 +4120,23 @@ function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEditorHan
     },
     hasFocus: () => view.hasFocus,
     focus: () => view.focus(),
+    /** Where the reader was — scroll offset plus selection, in document
+        positions — so a note can be re-opened on the same line. */
+    getViewState() {
+      const selection = view.state.selection.main;
+      return { top: view.scrollDOM.scrollTop, anchor: selection.anchor, head: selection.head };
+    },
+    applyViewState(state: { top: number; anchor: number; head: number }) {
+      const limit = view.state.doc.length;
+      const clamp = (value: number) => Math.min(Math.max(0, Math.round(value) || 0), limit);
+      view.dispatch({ selection: { anchor: clamp(state.anchor), head: clamp(state.head) }, scrollIntoView: false });
+      const restore = () => { view.scrollDOM.scrollTop = Math.max(0, state.top); };
+      restore();
+      // A document that was only just set has no measured line heights yet, and
+      // a scrollTop past the (temporarily short) height clamps to the bottom.
+      // One pass after layout pins the same line instead.
+      requestAnimationFrame(restore);
+    },
     focusEnd() {
       view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
       view.focus();
