@@ -512,7 +512,9 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
   await page.evaluate(() => window.showMarkdown('- [ ] First task\n- [X] Done already\n  continuation text\n  - [ ] Nested task\n- [-] Cancelled task\n[ ] Bare task\n[x] Bare done\n\n```md\n- [ ] Text in code\n[ ] Bare in code\n```\n\n'));
   // Measure from the gutter, the way the eye does: the air between the numbers
   // and the text has to equal the air between the text and the pane's right
-  // edge. (The gutter is chrome, so it does not count as left margin.)
+  // edge. (The gutter is chrome, so it does not count as left margin.) Once the
+  // pane is wider than the reading measure, the column is capped and centred
+  // instead — then what has to match is the space on either side of the box.
   const layout = () => page.locator('#editor > .cm-editor').evaluate((root) => {
     const scroller = root.querySelector(':scope > .cm-scroller');
     const content = scroller.querySelector(':scope > .cm-content');
@@ -520,24 +522,37 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
     const line = content.querySelector(':scope > .cm-line');
     const style = getComputedStyle(content);
     const linePad = parseFloat(getComputedStyle(root).getPropertyValue('--note-line-pad')) || 0;
+    const scrollerBox = scroller.getBoundingClientRect();
+    const contentBox = content.getBoundingClientRect();
     return {
       left: line.getBoundingClientRect().left - gutter.getBoundingClientRect().right,
-      right: scroller.getBoundingClientRect().right - line.getBoundingClientRect().right,
+      right: scrollerBox.right - line.getBoundingClientRect().right,
       padLeft: parseFloat(style.paddingLeft),
       padRight: parseFloat(style.paddingRight),
       // What a plain paragraph sees: content padding plus the line box's own
       // inline padding. (List lines add their own indent on top, by design.)
       visible: parseFloat(style.paddingLeft) + linePad,
+      // Centring applies to the whole block — numbers plus text — so the
+      // space to compare is outside the gutter, not outside the text alone.
+      outsideLeft: gutter.getBoundingClientRect().left - scrollerBox.left,
+      outsideRight: scrollerBox.right - contentBox.right,
+      textWidth: contentBox.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       ai: !!root.querySelector('.cm-ai-gutter, .cm-ai-hint-line'),
     };
   });
-  for (const width of [300, 560, 1100]) {
+  for (const width of [300, 560, 1100, 1400]) {
     await page.setViewportSize({ width, height: 600 });
-    const { left, right, padLeft, padRight, visible, ai } = await layout();
-    assert.ok(Math.abs(padLeft - padRight) < 0.5, `Uneven padding at ${width}px: ${padLeft} / ${padRight}`);
-    assert.ok(Math.abs(left - right) < 1, `Uneven margins at ${width}px: ${left} / ${right}`);
-    assert.ok(Math.abs(visible - 18) < 0.5, `The visible inset is ${visible}px, not 18px`);
-    assert.equal(ai, false);
+    const box = await layout();
+    assert.ok(Math.abs(box.padLeft - box.padRight) < 0.5, `Uneven padding at ${width}px: ${box.padLeft} / ${box.padRight}`);
+    assert.ok(Math.abs(box.visible - 18) < 0.5, `The visible inset is ${box.visible}px, not 18px`);
+    assert.equal(box.ai, false);
+    if (box.textWidth >= 868) {
+      // Capped: the reading column is 870 wide and sits in the middle.
+      assert.ok(Math.abs(box.textWidth - 870) < 2, `The column is ${box.textWidth}px wide, not 870px`);
+      assert.ok(Math.abs(box.outsideLeft - box.outsideRight) < 2, `The capped column is not centred: ${box.outsideLeft} / ${box.outsideRight}`);
+    } else {
+      assert.ok(Math.abs(box.left - box.right) < 1, `Uneven margins at ${width}px: ${box.left} / ${box.right}`);
+    }
   }
   const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });
   await boxes.nth(2).waitFor();

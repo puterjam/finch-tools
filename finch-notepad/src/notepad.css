@@ -171,6 +171,12 @@ button:focus-visible,
   flex: 0 0 var(--note-gutter);
   width: var(--note-gutter);
   min-width: var(--note-gutter);
+  /* CodeMirror pins the gutters to the scroller's left edge (`position:
+     sticky`) so they survive horizontal scrolling. Nothing here scrolls
+     sideways — the text column wraps inside its measure — and a pinned gutter
+     would be left behind when the column is centred, so let it sit in the flow
+     with the text. */
+  position: static !important;
 }
 .editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers {
   width: 100%;
@@ -187,17 +193,27 @@ button:focus-visible,
   white-space: nowrap;
   font-family: var(--finch-font-mono, ui-monospace, monospace);
 }
-/* Full-width column, never the writing editor's centred 50rem measure: the
-   pane is narrow, so a fixed measure would leave one side flush and the
-   other padded. Symmetry comes from one equal inset, not from centring. */
+/* A wide panel gets a reading column, not a wall of text: the editor box is
+   capped at this measure and centred, with the line numbers travelling with
+   it (the whole gutter+content pair is centred by the scroller). Narrow panels
+   never reach the cap, so they keep the plain 18px inset. */
+.editor > .cm-editor {
+  --note-measure: 870px;
+}
+.editor > .cm-editor > .cm-scroller {
+  justify-content: center;
+}
 .editor > .cm-editor > .cm-scroller > .cm-content {
   flex: 1 1 0%;
   width: auto;
-  max-width: none;
+  max-width: calc(var(--note-measure) + 2 * (var(--note-inset) - var(--note-line-pad)));
+  /* Auto margins would centre the text inside the space left over *after* the
+     gutter, which parks the numbers at the far left; centring is the scroller's
+     job so the numbers travel with the text. */
   margin-inline: 0;
   /* Same padding on both sides; the line box adds its own inset, so the two
-     together are exactly `--note-inset` from the numbers and from the pane's
-     right edge. */
+     together are exactly `--note-inset` from the numbers and from the column's
+     own right edge. */
   padding-inline: calc(var(--note-inset) - var(--note-line-pad));
   padding-block: 1.5rem;
 }
