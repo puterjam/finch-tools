@@ -210,6 +210,34 @@ try {
   assert.equal(right.last('note').note.id, otherNote.id, 'A re-mounted panel keeps its own note');
   const indexAfter = JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'));
   assert.equal(indexAfter.lastNoteId, leftNote, 'A waking panel does not rewrite the last-opened note');
+  // Two tabs handed the *same* id are still two panels: identity is the handle,
+  // not the string the host prints on it.
+  const sameA = panel('shared-id'), sameB = panel('shared-id');
+  await sameA.send('ready');
+  const sameNote = sameA.last('note').note.id;
+  await sameB.send('ready');
+  const otherInB = sameA.last('note').notes.find((note) => note.id !== sameNote);
+  await sameB.send('openNote', { id: otherInB.id });
+  assert.equal(sameB.last('note').note.id, otherInB.id, 'The second panel with the same id opens its own note');
+  await sameA.send('ready');
+  assert.equal(sameA.last('note').note.id, sameNote, 'The first panel keeps its note when ids collide');
+  // A tab that is closed and re-created under the same id comes back to the
+  // note it was showing, not to whatever was opened last.
+  const closing = panel('reopen-id');
+  await closing.send('ready');
+  await closing.send('openNote', { id: otherNote.id });
+  await left.send('openNote', { id: leftNote });
+  closing.dispose();
+  const reopened = panel('reopen-id');
+  await reopened.send('ready');
+  assert.equal(reopened.last('note').note.id, otherNote.id, 'A reopened tab returns to its own note');
+  // The page's own memory: a brand-new handle that says "I was on X" opens X,
+  // even though the global last-opened note is something else.
+  const remounted = panel('brand-new-handle');
+  await remounted.send('ready', { id: otherNote.id });
+  assert.equal(remounted.last('note').note.id, otherNote.id, 'A re-mounted page restores the note it hands back');
+  const indexAfterHint = JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'));
+  assert.equal(indexAfterHint.lastNoteId, leftNote, 'A hint does not rewrite the last-opened note');
 
   // ---- Upgrading from the old private layout ------------------------------------
   const legacyHome = await mkdtemp(join(tmpdir(), 'finch-notepad-legacy-'));

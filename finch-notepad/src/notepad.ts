@@ -60,6 +60,16 @@ let revealTimer = 0;
 let sentText = "";
 let deleteTimer = 0;
 let statusKey: keyof typeof copy.en = 'loading';
+// What this webview was showing. A host may re-mount the page on a tab switch
+// with a brand-new panel handle; the page's own memory is then the only thread
+// back to the note the user left open.
+const MEMORY_KEY = 'notepad.note';
+function rememberedNote(): string | undefined {
+  try { return sessionStorage.getItem(MEMORY_KEY) ?? undefined; } catch { return undefined; }
+}
+function rememberNote(id: string | undefined): void {
+  try { if (id) sessionStorage.setItem(MEMORY_KEY, id); } catch { /* storage may be unavailable */ }
+}
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -688,6 +698,7 @@ if (api) {
       case 'resume': request('resume'); break;
       case 'note':
         notes = m.notes as Meta[];
+        rememberNote((m.note as Note | undefined)?.id);
         bind(m.note as Note, m.resume === true);
         if (!favMenu.hidden) renderFavMenu();
         if (m.fresh === true) editor?.focusEnd();
@@ -751,7 +762,7 @@ if (api) {
       case 'pastedImage': case 'pasteImageError': images.get(Number(m.requestId))?.(typeof m.url === 'string' ? m.url : undefined); break;
     }
   });
-  request('ready');
+  request('ready', rememberedNote());
 } else { setSwitching(false); report('error', 'Finch bridge unavailable'); }
 
 // A page that holds nothing but its heading is the note the user is already on:

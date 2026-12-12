@@ -1,7 +1,7 @@
 import type * as finch from 'finch';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -130,9 +130,33 @@ export function activate(ctx: finch.MiniToolContext): void {
   const assetsDir = path.join(ctx.storagePath, 'assets');
   const indexPath = path.join(ctx.storagePath, 'notes.json');
   const untitledFile = () => ctx.i18n.t('note.untitledHeading') || 'Untitled note';
-  const panels = new Map<string, PanelState>();
+  // One state per open panel *object*. Hosts have been seen handing two tabs the
+  // same id, so the id is not an identity — the handle is. `remembered` covers
+  // the other direction: a tab that is closed and re-created under the same id
+  // should still come back to its own note rather than "the last one".
+  const panels = new Set<PanelState>();
+  const registry = new Map<object, PanelState>();
+  const remembered = new Map<string, string>();
   const pending = new Map<PanelState, PendingSave>();
   let queue: Promise<unknown> = Promise.resolve();
+  // A panel lifecycle log, rolled at 64KB. Tab switching is a host behaviour we
+  // cannot see from here, so the one place to look when a panel opens on the
+  // wrong note is this file.
+  const debugPath = path.join(ctx.storagePath, 'panel-debug.log');
+  function debug(event: string): void {
+    const line = `${new Date().toISOString()} ${event}\n`;
+    void appendFile(debugPath, line).catch(() => {});
+  }
+  // Keep the log from growing forever: a fresh start after 64KB is plenty to
+  // see one tab switch.
+  void stat(debugPath)
+    .then((info) => (info.size > 64 * 1024 ? writeFile(debugPath, '') : undefined))
+    .catch(() => {});
+  function remember(panelId: string, noteId: string): void {
+    remembered.delete(panelId);
+    remembered.set(panelId, noteId);
+    while (remembered.size > 20) remembered.delete(remembered.keys().next().value as string);
+  }
 
   // One store, independent of Session/Space. File + index changes and reads
   // run in order; a slow or unmounted webview never holds this queue open.
@@ -145,7 +169,7 @@ export function activate(ctx: finch.MiniToolContext): void {
     if (!state.disposed) void state.panel.postMessage(message).catch(() => {});
   }
   function broadcast(message: object, exclude?: PanelState): void {
-    for (const state of panels.values()) if (state.ready && state !== exclude) send(state, message);
+    for (const state of panels) if (state.ready && state !== exclude) send(state, message);
   }
   async function readIndex(): Promise<NoteIndex> {
     let stored: string;
@@ -294,7 +318,7 @@ export function activate(ctx: finch.MiniToolContext): void {
       // `path` rides along: renaming the file on a title change must not leave
       // the page quoting a path that no longer exists.
       send(owner, { type: 'saved', id, sequence, note: { ...meta, path: target } });
-      for (const state of panels.values()) {
+      for (const state of panels) {
         if (state !== owner && state.id === id) send(state, { type: 'noteUpdated', note: { ...meta, path: target, markdown } });
       }
       broadcast({ type: 'notesChanged', notes: sorted(index) });
@@ -343,27 +367,39 @@ export function activate(ctx: finch.MiniToolContext): void {
     // page on a tab switch, and the page then says `ready` — not `resume` — so
     // "keep what I had" cannot key off the message type.
     const previous = state.id;
+    const panelId = state.panel.id;
     let note: Note | undefined;
+    // True only when this panel had nothing of its own to restore and asked for
+    // the global "last note" — the one case allowed to move that pointer.
+    let fromLast = false;
     if (type === 'newNote') note = await createNote(index, 'user', blankNote());
     else if (type === 'openNote') note = await readNote(index, id);
     else {
       const pinned = pinnedNoteId(state);
       // A panel that is already showing something keeps showing it: with two
       // notepads open, "the last note you opened anywhere" belongs to the other
-      // tab, not this one. Only a fresh panel (no id yet) asks for it.
+      // tab, not this one. A tab re-created under an id we have seen before gets
+      // its own note back from `remembered`; a page that survived a re-mount
+      // hands back the id it was showing; only a genuinely new panel asks for
+      // the global "last note".
       note = (pinned ? await readNote(index, pinned) : undefined)
         ?? (previous ? await readNote(index, previous) : undefined)
-        ?? await openLast(index);
+        ?? (type === 'ready' && id !== undefined ? await readNote(index, id) : undefined)
+        ?? (remembered.has(panelId) ? await readNote(index, remembered.get(panelId)) : undefined);
+      if (!note) { note = await openLast(index); fromLast = true; }
     }
     if (!note) throw new Error('Note not found');
-    // Only a deliberate choice moves the shared "last note"; a panel waking up
-    // must not rewrite where the next fresh panel would start.
-    if ((type === 'newNote' || type === 'openNote' || !previous) && index.lastNoteId !== note.id) {
+    // Only a deliberate choice (or a panel with nothing to restore) moves the
+    // shared "last note"; a panel waking up must not rewrite where a new one
+    // would start.
+    if ((type === 'newNote' || type === 'openNote' || fromLast) && index.lastNoteId !== note.id) {
       index.lastNoteId = note.id;
       await writeIndex(index);
     }
     state.id = note.id;
     state.ready = true;
+    remember(panelId, note.id);
+    debug(`show type=${type} panel=${panelId} prev=${previous ?? '-'} -> ${note.id}`);
     send(state, {
       type: 'note',
       note,
@@ -380,6 +416,7 @@ export function activate(ctx: finch.MiniToolContext): void {
     const meta = index.notes.find((note) => note.id === id);
     if (!meta) throw new Error('Note not found');
     await rm(fileOf(meta), { force: true });
+    for (const [panelId, noteId] of remembered) if (noteId === id) remembered.delete(panelId);
     index.notes = index.notes.filter((note) => note.id !== id);
     if (index.lastNoteId === id) index.lastNoteId = sorted(index)[0]?.id;
     await writeIndex(index);
@@ -438,9 +475,11 @@ export function activate(ctx: finch.MiniToolContext): void {
   }
 
   ctx.subscriptions.push(ctx.ui.onDidOpenPanel((panel) => {
-    if (panels.has(panel.id)) return;
+    if (registry.has(panel)) return;
     const state: PanelState = { panel, ready: false, disposed: false };
-    panels.set(panel.id, state);
+    registry.set(panel, state);
+    panels.add(state);
+    debug(`open id=${panel.id} view=${panel.view ?? '-'} notes=${remembered.size}`);
     const open = (type: string, id?: unknown) => serial(() => showNote(state, type, id)).catch((error: unknown) => {
       send(state, { type: 'error', message: detail(error), resume: type === 'resume' });
     });
@@ -475,11 +514,14 @@ export function activate(ctx: finch.MiniToolContext): void {
       }
     });
     const visibility = panel.onDidChangeVisibility((visible) => {
+      debug(`visible=${visible} panel=${panel.id} note=${state.id ?? '-'}`);
       if (visible && state.ready) send(state, { type: 'resume' });
     });
     const disposal = panel.onDidDispose(() => {
       state.disposed = true;
-      panels.delete(panel.id);
+      panels.delete(state);
+      registry.delete(panel);
+      debug(`dispose panel=${panel.id} note=${state.id ?? '-'}`);
       messages.dispose();
       visibility.dispose();
       disposal.dispose();
@@ -593,7 +635,7 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
             const path = await writeNote(live, meta, content);
             await writeIndex(live);
             // Let an open editor show the new text straight away.
-            for (const state of panels.values()) {
+            for (const state of panels) {
               if (!state.ready || state.id !== meta.id) continue;
               send(state, { type: 'noteUpdated', note: { ...meta, path, markdown: content } });
             }
