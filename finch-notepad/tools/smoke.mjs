@@ -69,10 +69,14 @@ try {
   await execute({ action: 'create', content: '# Assistant memo' });
   assert.equal(a.last('notesChanged').notes[0].source, 'ai');
   assert.equal(a.last('note').note.id, second.id);
+  const memoId = a.last('notesChanged').notes.find((n) => n.source === 'ai').id;
   b.resume();
   assert.equal(b.last('resume').type, 'resume');
   await b.send('resume');
-  assert.equal(b.last('note').note.id, second.id, 'AI create must not replace last-open note');
+  // Resuming keeps whatever this panel was showing — the panel beside it has
+  // moved on, and an AI-created memo is nobody's "current note".
+  assert.equal(b.last('note').note.id, first.id, 'A resume keeps the panel’s own note');
+  assert.notEqual(b.last('note').note.id, memoId, 'A resume never jumps to the AI memo');
   await b.send('openNote', { id: first.id });
   assert.equal(b.last('note').note.markdown, markdown);
   b.send('save', { id: first.id, sequence: 1, markdown: '# Saved on close' });
@@ -184,6 +188,22 @@ try {
   await slashed.send('reveal', { id: 'not-a-note' });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(slashed.last('revealError').id, 'not-a-note', 'A failed jump is reported, not swallowed');
+
+  // ---- Two panels, two notes ----------------------------------------------------
+  // Opening a note in one panel must not drag another panel along when the host
+  // resumes it: "the last note you opened" is global, the panel's own note is not.
+  const left = panel('indep-left'), right = panel('indep-right');
+  await left.send('ready');
+  const leftNote = left.last('note').note.id;
+  await right.send('ready');
+  const otherNote = left.last('note').notes.find((note) => note.id !== leftNote);
+  await right.send('openNote', { id: otherNote.id });
+  assert.equal(right.last('note').note.id, otherNote.id);
+  // The left panel moves on, which makes its note the global "last opened".
+  await left.send('openNote', { id: leftNote });
+  right.resume();
+  await right.send('resume');
+  assert.equal(right.last('note').note.id, otherNote.id, 'A resumed panel keeps the note it was showing');
 
   // ---- Upgrading from the old private layout ------------------------------------
   const legacyHome = await mkdtemp(join(tmpdir(), 'finch-notepad-legacy-'));

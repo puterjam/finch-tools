@@ -344,7 +344,12 @@ export function activate(ctx: finch.MiniToolContext): void {
     else if (type === 'openNote') note = await readNote(index, id);
     else {
       const pinned = pinnedNoteId(state);
-      note = (pinned ? await readNote(index, pinned) : undefined) ?? await openLast(index);
+      note = (pinned ? await readNote(index, pinned) : undefined)
+        // A panel that is already showing something keeps showing it: with two
+        // notepads open, "the last note you opened anywhere" belongs to the
+        // other tab, not this one. Only a fresh panel (no id yet) asks for it.
+        ?? (type === 'resume' && state.id ? await readNote(index, state.id) : undefined)
+        ?? await openLast(index);
     }
     if (!note) throw new Error('Note not found');
     if (index.lastNoteId !== note.id) {
