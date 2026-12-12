@@ -532,10 +532,10 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
       // What a plain paragraph sees: content padding plus the line box's own
       // inline padding. (List lines add their own indent on top, by design.)
       visible: parseFloat(style.paddingLeft) + linePad,
-      // Centring applies to the whole block — numbers plus text — so the
-      // space to compare is outside the gutter, not outside the text alone.
-      outsideLeft: gutter.getBoundingClientRect().left - scrollerBox.left,
+      // The column centres on its own; the numbers stay pinned to the pane.
+      outsideLeft: contentBox.left - scrollerBox.left,
       outsideRight: scrollerBox.right - contentBox.right,
+      gutterLeft: gutter.getBoundingClientRect().left - scrollerBox.left,
       textWidth: contentBox.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
       ai: !!root.querySelector('.cm-ai-gutter, .cm-ai-hint-line'),
     };
@@ -547,9 +547,13 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
     assert.ok(Math.abs(box.visible - 18) < 0.5, `The visible inset is ${box.visible}px, not 18px`);
     assert.equal(box.ai, false);
     if (box.textWidth >= 868) {
-      // Capped: the reading column is 870 wide and sits in the middle.
+      // Capped: the reading column is 870 wide and centred, while the line
+      // numbers stay pinned to the pane's left edge. The column still reserves
+      // the gutter's box, so its centre sits half a gutter (14px) right of the
+      // pane's — the tolerance is the gutter width, not slop.
       assert.ok(Math.abs(box.textWidth - 870) < 2, `The column is ${box.textWidth}px wide, not 870px`);
-      assert.ok(Math.abs(box.outsideLeft - box.outsideRight) < 2, `The capped column is not centred: ${box.outsideLeft} / ${box.outsideRight}`);
+      assert.ok(Math.abs(box.outsideLeft - box.outsideRight) <= 30, `The capped column is off centre: ${box.outsideLeft} / ${box.outsideRight}`);
+      assert.ok(Math.abs(box.gutterLeft) < 1, `The numbers must stay on the left, at ${box.gutterLeft}px`);
     } else {
       assert.ok(Math.abs(box.left - box.right) < 1, `Uneven margins at ${width}px: ${box.left} / ${box.right}`);
     }

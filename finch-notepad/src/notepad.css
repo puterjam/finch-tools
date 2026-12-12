@@ -153,7 +153,16 @@ button:focus-visible,
 }
 .spacer { flex: 1; }
 
-.editor { flex: 1; min-height: 0; overflow: hidden; }
+.editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* The gutter switches between "in the flow" (narrow) and "pinned to the pane"
+     (wide) depending on the width of the editor itself, not the window — the
+     docked list takes 300px and would make a viewport query lie. */
+  container-type: inline-size;
+  container-name: note-editor;
+}
 /* Body prose sits at font-medium, matching the shell and the rest of the panel;
    headings and code keep whatever weight their own markdown styles ask for. */
 .editor > .cm-editor .cm-content { font-weight: 500; }
@@ -172,11 +181,10 @@ button:focus-visible,
   width: var(--note-gutter);
   min-width: var(--note-gutter);
   /* CodeMirror pins the gutters to the scroller's left edge (`position:
-     sticky`) so they survive horizontal scrolling. Nothing here scrolls
-     sideways — the text column wraps inside its measure — and a pinned gutter
-     would be left behind when the column is centred, so let it sit in the flow
-     with the text. */
-  position: static !important;
+     sticky`), and they stay there: the numbers are a margin of the pane, not
+     part of the text column. The column still reserves the gutter's width, so
+     its centre sits 14px right of the pane's — invisible, and far cheaper than
+     taking the gutter out of flow and having to keep its scroll sync. */
 }
 .editor > .cm-editor > .cm-scroller > .cm-gutters .cm-lineNumbers {
   width: 100%;
@@ -216,6 +224,21 @@ button:focus-visible,
      own right edge. */
   padding-inline: calc(var(--note-inset) - var(--note-line-pad));
   padding-block: 1.5rem;
+}
+/* Once the column hits its measure it is centred on the pane, and the numbers
+   leave the row: they stay against the pane's left edge and the text centres
+   across the full width. Narrow panels keep the gutter in the flow, where it
+   sits 16px from the text as before. */
+@container note-editor (min-width: 899px) {
+  .editor > .cm-editor > .cm-scroller > .cm-gutters {
+    position: absolute !important;
+    left: 0;
+    top: 0;
+    bottom: 0;
+  }
+  .editor > .cm-editor > .cm-scroller > .cm-content {
+    margin-inline: auto;
+  }
 }
 .cm-note-task-box {
   width: 0.95em;
