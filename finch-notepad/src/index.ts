@@ -339,20 +339,26 @@ export function activate(ctx: finch.MiniToolContext): void {
     await prepare();
     const index = await readIndex();
     if (type !== 'newNote') await syncFolder(index);
+    // What this panel was showing before it asked again. The host re-mounts the
+    // page on a tab switch, and the page then says `ready` — not `resume` — so
+    // "keep what I had" cannot key off the message type.
+    const previous = state.id;
     let note: Note | undefined;
     if (type === 'newNote') note = await createNote(index, 'user', blankNote());
     else if (type === 'openNote') note = await readNote(index, id);
     else {
       const pinned = pinnedNoteId(state);
+      // A panel that is already showing something keeps showing it: with two
+      // notepads open, "the last note you opened anywhere" belongs to the other
+      // tab, not this one. Only a fresh panel (no id yet) asks for it.
       note = (pinned ? await readNote(index, pinned) : undefined)
-        // A panel that is already showing something keeps showing it: with two
-        // notepads open, "the last note you opened anywhere" belongs to the
-        // other tab, not this one. Only a fresh panel (no id yet) asks for it.
-        ?? (type === 'resume' && state.id ? await readNote(index, state.id) : undefined)
+        ?? (previous ? await readNote(index, previous) : undefined)
         ?? await openLast(index);
     }
     if (!note) throw new Error('Note not found');
-    if (index.lastNoteId !== note.id) {
+    // Only a deliberate choice moves the shared "last note"; a panel waking up
+    // must not rewrite where the next fresh panel would start.
+    if ((type === 'newNote' || type === 'openNote' || !previous) && index.lastNoteId !== note.id) {
       index.lastNoteId = note.id;
       await writeIndex(index);
     }

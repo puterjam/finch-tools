@@ -204,6 +204,12 @@ try {
   right.resume();
   await right.send('resume');
   assert.equal(right.last('note').note.id, otherNote.id, 'A resumed panel keeps the note it was showing');
+  // Switching tabs re-mounts the page, which says `ready` again — that must not
+  // repoint the panel at the last-opened note either.
+  await right.send('ready');
+  assert.equal(right.last('note').note.id, otherNote.id, 'A re-mounted panel keeps its own note');
+  const indexAfter = JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'));
+  assert.equal(indexAfter.lastNoteId, leftNote, 'A waking panel does not rewrite the last-opened note');
 
   // ---- Upgrading from the old private layout ------------------------------------
   const legacyHome = await mkdtemp(join(tmpdir(), 'finch-notepad-legacy-'));
