@@ -37,7 +37,7 @@ function panel(id, payload) {
 
 try {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(manifest.finch.contributes.appPanel.instanceMode, 'multiple', 'Notepad panels open side by side');
+  assert.equal(manifest.finch.contributes.appPanel.instanceMode, 'single', 'One notepad panel: the docked list is the way between notes');
   // The folder is real, so the tool has to ask for the two permissions that
   // make it real: writing outside app storage, and handing a file to Finder.
   assert.equal(manifest.finch.permissions.filesystem, 'readwrite');
@@ -151,7 +151,7 @@ try {
   assert.equal(typeof composerAction.provider.onClick, 'function');
   await composerAction.provider.onClick({}, {});
   assert.equal(panelsOpened, 1, 'Composer button opens the panel directly, without a menu');
-  assert.equal(lastCreateOptions.instanceMode, 'single', 'The Composer button reuses the panel; side-by-side comes from the launcher');
+  assert.equal(lastCreateOptions.instanceMode, 'single', 'The Composer button reuses the one panel');
 
   // ---- File names are the titles ------------------------------------------------
   const slashed = panel('slashed');
