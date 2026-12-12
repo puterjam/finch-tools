@@ -55,6 +55,8 @@ let uploads = 0;
 let deletingId: string | undefined;
 /** The note a "show in folder" click is waiting on, and its give-up timer. */
 let pendingReveal = '';
+/** The note a delivery card asked this panel to open (finch:env payload). */
+let cardNote: string | undefined;
 let revealTimer = 0;
 /** The last text this page gave to the host (loaded or saved). */
 let sentText = "";
@@ -215,6 +217,14 @@ function request(type: 'ready' | 'newNote' | 'openNote' | 'resume', id?: string)
   setSwitching(true);
   report('loading');
   api.postMessage({ type, id });
+}
+/** Open the note a delivery card points at, once the page has settled. */
+function openCardNote(): void {
+  if (!cardNote || !api) return;
+  // Mid-switch: the request would be dropped, so try again shortly.
+  if (switching) { window.setTimeout(openCardNote, 60); return; }
+  if (current?.id === cardNote) return;
+  request('openNote', cardNote);
 }
 function save(markdown: string): void {
   if (!current || !api) return;
@@ -729,7 +739,7 @@ if (api) {
     if (!raw || typeof raw !== 'object') return;
     const m = raw as Record<string, unknown>;
     switch (m.type) {
-      case 'finch:env':
+      case 'finch:env': {
         locale = String(m.locale || locale);
         lang = locale.startsWith('zh') ? 'zh' : 'en';
         scope = String(m.view || '');
@@ -737,7 +747,17 @@ if (api) {
         // The host may have reset the tab label while the panel was closed.
         syncPanelTitle(true);
         editor?.setFontSize(hostFontSize());
+        // A delivery card opens this panel with the note it points at. The
+        // message repeats on every payload change, so only act when it asks for
+        // a different note than the one on screen.
+        const opened = (m.payload ?? null) as { noteId?: unknown } | null;
+        const wanted = typeof opened?.noteId === 'string' ? opened.noteId : undefined;
+        if (wanted) {
+          cardNote = wanted;
+          if (current?.id !== wanted) setTimeout(() => openCardNote(), 0);
+        }
         break;
+      }
       case 'resume': request('resume'); break;
       case 'note':
         notes = m.notes as Meta[];
@@ -805,7 +825,7 @@ if (api) {
       case 'pastedImage': case 'pasteImageError': images.get(Number(m.requestId))?.(typeof m.url === 'string' ? m.url : undefined); break;
     }
   });
-  request('ready', rememberedNote());
+  request('ready', cardNote ?? rememberedNote());
 } else { setSwitching(false); report('error', 'Finch bridge unavailable'); }
 
 // A page that holds nothing but its heading is the note the user is already on:

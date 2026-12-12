@@ -7,7 +7,7 @@ A fast, global notepad for quick memos — nothing between you and the words.
 - **Find and replace.** The magnifier at the right end of the toolbar opens the editor's find bar (`Ctrl+Alt+F` — `Ctrl+Opt+F` on a Mac — does the same; `⌘F` is claimed by the host app and never reaches a panel; clicking the button again closes the bar). Typing Chinese filters matches as you type, and replace-all is a single undo step.
 - **Global, not per-session.** Notes live outside any conversation or Space, so the same memo is there no matter where you open Notepad (sidebar App View or the right-side Panel).
 - **Quote into the chat.** Select text and tap the quote button — it lands in the Composer as a removable chip titled with the excerpt itself, with the note it came from attached for the AI.
-- **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By Finch** tab, separate from yours), read them, and edit or append to them — an open editor refreshes itself unless you are mid-typing.
+- **The AI can take memos too.** Ask your assistant to "jot this down" or "what's in my notes" — it can create notes (their own **By Finch** tab, separate from yours), read them, and edit or append to them — an open editor refreshes itself unless you are mid-typing. A note it writes also lands as a card in that turn: click it and the notepad opens on that memo.
 - **Favorites.** Every row leads with a file icon; hover it and the same spot turns into a bookmark. Click to favorite — the bookmark fills in and stays. The folder-bookmark button in the toolbar lists your favorites so you can jump straight to one.
 - **Inter for the prose.** The editor's body text is set in Inter (Latin subset, bundled with the tool, SIL Open Font License); Chinese falls back to your system font.
 - **Notes are real files.** Every note is a Markdown file named after its title — `周会要点.md`, `Release plan.md` — inside `~/Documents/Finch Notepad`. Rename the first line and the file follows. Hover a row and the folder button hands that file to Finder (Explorer on Windows) so you can keep it, sync it, or edit it in any editor; files you add, change or delete there turn up in the list on the next open.
@@ -36,7 +36,7 @@ Notes are stored locally as Markdown. In the sidebar Notepad, a quote opens a fr
 - **查找替换。** 工具栏最右侧的放大镜打开编辑器自带的查找条（`Ctrl+Alt+F`，Mac 上是 `⌃⌥F`；`⌘F` 被宿主占用，面板收不到；再点一次收起）。中文边打边匹配，全部替换只占一步撤销。
 - **全局打通，不区分会话。** 记事不属于任何会话或空间，无论从哪里打开（侧边栏 App View 或右侧面板）都是同一份。
 - **框选引用到输入框。** 选中文字点一下引用按钮，进输入框的是一张可移除的引用卡片，标题就是选中的内容摘录，出处随卡片带给 AI。从左侧边栏引用会打开新对话草稿，不会自动发送。
-- **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里归到「由 Finch 创建」那一栏）、读取已有记事，也能改写或追加内容——打开的编辑器会立即刷新，除非你正在输入。
+- **AI 也能记。** 直接说"帮我记一下"或"看看我的记事" —— AI 可以创建记事（在列表里归到「由 Finch 创建」那一栏）、读取已有记事，也能改写或追加内容——打开的编辑器会立即刷新，除非你正在输入。它写下的记事还会在那一轮对话里挂一张交付卡片，点开就是这条记事。
 - **收藏。** 每行最左侧是一个文件图标，鼠标移上去同一个位置变成书签，点一下即收藏，书签变黄并常驻。工具栏的书签夹按钮会列出所有收藏，点一条直接跳过去。
 - **正文用 Inter。** 编辑器正文是随包发布的 Inter（拉丁子集，SIL Open Font License），中文仍回落到系统字体。
 - **只有一个面板。** 记事本始终复用同一个面板，不会一条记事开一个 tab；宽度超过 900px 时记事列表常驻在右侧，工具栏最右的按钮负责显示/收起，窄面板下列表才滑出覆盖正文。

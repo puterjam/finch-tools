@@ -1,6 +1,6 @@
 {
   "name": "finch-notepad",
-  "version": "0.1.71",
+  "version": "0.1.72",
   "description": "A fast global notepad for quick memos in Finch — Markdown editor with image paste and tables, shared across all sessions, readable and writable by the AI.",
   "author": {
     "name": "PuterJam",
@@ -84,7 +84,7 @@
     }
   },
   "devDependencies": {
-    "@finchtoys/minitool-api": "^0.3.15",
+    "@finchtoys/minitool-api": "^0.3.21",
     "@types/node": "^26.1.0",
     "esbuild": "^0.28.1",
     "typescript": "^6.0.3"

@@ -563,6 +563,34 @@ export function activate(ctx: finch.MiniToolContext): void {
     },
   }));
 
+  // A note the AI wrote is a deliverable: show it as a card in the turn that
+  // produced it. `exec.ui.deliver` is newer than the SDK this package builds
+  // against, so it is probed structurally — an older host simply gets no card,
+  // and a card failure never turns a saved note into a failed tool call.
+  type DeliveryCard = {
+    id: string; title: string; description?: string; fileType?: string; payload?: unknown;
+  };
+  async function deliverNote(exec: unknown, meta: NoteMeta, kind: 'created' | 'updated' | 'appended'): Promise<void> {
+    const ui = (exec as { ui?: { deliver?: unknown } } | undefined)?.ui;
+    const deliver = typeof ui?.deliver === 'function' ? (ui.deliver as (card: DeliveryCard) => Promise<unknown>).bind(ui) : undefined;
+    if (!deliver) return;
+    const label = ctx.i18n.t(`deliver.${kind}`) || `Note ${kind}`;
+    try {
+      await deliver({
+        // Stable per note: two edits of the same note in one turn update the
+        // same card instead of stacking two.
+        id: `note-${meta.id}`,
+        title: (meta.title || untitledFile()).slice(0, 200),
+        description: `${label} · ${meta.file}`.slice(0, 1000),
+        fileType: 'md',
+        // Opening context for the panel only; never model context, so no body.
+        payload: { noteId: meta.id, file: meta.file, path: fileOf(meta) },
+      });
+    } catch (error) {
+      ctx.logger.warn(`notepad delivery skipped: ${detail(error)}`);
+    }
+  }
+
   ctx.subscriptions.push(ctx.tools.register({
     name: 'notepad_note',
     title: 'Notepad',
@@ -584,7 +612,7 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
       required: ['action'],
     },
     risk: 'low',
-    async execute(input) {
+    async execute(input, exec) {
       const response = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError });
       const t = (key: string, fallback: string) => ctx.i18n.t(`tool.${key}`) || fallback;
       return serial(async () => {
@@ -610,6 +638,7 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
           case 'create': {
             if (typeof input.content !== 'string' || !input.content.trim()) return response(t('contentRequired', 'Markdown content is required.'), true);
             const note = await createNote(index, 'ai', input.content);
+            await deliverNote(exec, note, 'created');
             return response(t('created', 'Created AI note "{title}" ({id}).').replace('{id}', () => note.id).replace('{title}', () => note.title || untitled));
           }
           case 'edit':
@@ -632,6 +661,7 @@ An open editor refreshes itself, unless the user has unsaved keystrokes in it.`,
               : `${previous.replace(/\s*$/, '')}\n\n${input.content.trim()}\n`;
             const path = await writeNote(live, meta, content);
             await writeIndex(live);
+            await deliverNote(exec, meta, input.action === 'edit' ? 'updated' : 'appended');
             // Let an open editor show the new text straight away.
             for (const state of panels) {
               if (!state.ready || state.id !== meta.id) continue;

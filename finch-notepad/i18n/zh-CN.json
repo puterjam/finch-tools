@@ -24,5 +24,8 @@
   "tool.created": "已创建记事「{title}」（id: {id}），列表中会标记为 AI 创建。",
   "tool.idRequired": "编辑记事需要提供 id。",
   "tool.updated": "已更新记事「{title}」。",
-  "tool.appended": "已向记事「{title}」追加内容。"
+  "tool.appended": "已向记事「{title}」追加内容。",
+  "deliver.created": "新建记事",
+  "deliver.updated": "已更新记事",
+  "deliver.appended": "已追加内容"
 }

@@ -37,6 +37,8 @@ try {
     let lastNote;
     let lastSave;
     window.setScope = (view) => deliver({ type: 'finch:env', locale: 'en-US', view });
+    // A delivery card opens the panel with a payload: the host repeats finch:env.
+    window.openCard = (noteId) => deliver({ type: 'finch:env', locale: 'en-US', view: 'session', payload: { noteId } });
     window.hostResume = () => deliver({ type: 'resume' });
     window.aiEdit = (markdown) => deliver({ type: 'noteUpdated', note: { ...lastNote, updatedAt: (lastNote?.updatedAt ?? 0) + 60000, markdown } });
     window.failSave = () => deliver({ type: 'saveError', id: lastSave.id, sequence: lastSave.sequence, message: 'disk full' });
@@ -303,6 +305,13 @@ assert.equal(backAt.line, leftAt.line, 'The caret comes back on the same line');
 await page.evaluate(() => window.openNoteById('three'));
 await page.waitForFunction(() => document.querySelector('.cm-content').textContent?.includes('Second memo'));
 assert.equal(await page.evaluate(() => document.querySelector('.cm-scroller').scrollTop), 0, 'A short note is not scrolled');
+// A delivery card asks the panel for a note through finch:env's payload.
+await page.evaluate(() => window.openNoteById('long'));
+await page.waitForFunction(() => (document.querySelector('.cm-scroller')?.scrollHeight ?? 0) > 1500);
+await page.evaluate(() => window.openCard('three'));
+await page.waitForFunction(() => document.querySelector('.cm-content').textContent?.includes('Second memo'));
+assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').at(-1).title), 'Second memo',
+  'The card switches the panel to its note');
 // A narrow panel must not strand a control on a line of its own: the replace
 // buttons stay with their field and the option checkboxes follow them.
 await page.setViewportSize({ width: 300, height: 600 });

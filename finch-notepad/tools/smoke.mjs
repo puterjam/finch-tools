@@ -15,7 +15,7 @@ await mkdir(storagePath, { recursive: true });
 let openPanel, execute, composerAction, panelsOpened = 0, lastCreateOptions;
 const disposable = () => ({ dispose() {} });
 activate({
-  storagePath, subscriptions: [], i18n: { t: () => '' },
+  storagePath, subscriptions: [], i18n: { t: () => '' }, logger: { warn() {}, info() {} },
   app: { getInfo: async () => ({ assistantName: 'Paia' }) },
   ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
     async createPanel(options) { panelsOpened++; lastCreateOptions = options; return { id: 'composer-panel', payload: options?.payload }; } },
@@ -239,6 +239,34 @@ try {
   const indexAfterHint = JSON.parse(await readFile(join(storagePath, 'notes.json'), 'utf8'));
   assert.equal(indexAfterHint.lastNoteId, leftNote, 'A hint does not rewrite the last-opened note');
 
+  // ---- Turn delivery cards ------------------------------------------------------
+  // A note the AI writes is a deliverable: the card is written during the tool
+  // call, so this has to happen before `execute` returns.
+  const deliveries = [];
+  const exec = {
+    logger: { warn() {} },
+    ui: { async deliver(card) { deliveries.push(structuredClone(card)); } },
+  };
+  await execute({ action: 'create', content: '# Carded memo' }, exec);
+  const card = deliveries.at(-1);
+  assert.equal(card.fileType, 'md');
+  assert.match(card.id, /^note-[a-z0-9-]{1,80}$/);
+  assert.equal(card.title, 'Carded memo');
+  assert.match(card.description, /Carded memo\.md$/);
+  assert.equal(card.payload.file, 'Carded memo.md');
+  assert.ok(JSON.stringify(card.payload).length < 16 * 1024, 'The payload stays well under the 16 KiB cap');
+  const cardedId = card.payload.noteId;
+  // Editing the same note reuses the card instead of stacking a second one.
+  await execute({ action: 'append', id: cardedId, content: '- more' }, exec);
+  assert.equal(deliveries.at(-1).id, card.id, 'The same note updates the same card');
+  assert.match(deliveries.at(-1).description, /已追加内容|appended|Content appended/i);
+  // The capability is optional: no `deliver`, or a deliver that throws, must
+  // leave the save itself untouched.
+  await execute({ action: 'create', content: '# No card' });
+  const failing = { logger: { warn() {} }, ui: { async deliver() { throw new Error('host said no'); } } };
+  const survived = await execute({ action: 'create', content: '# Still saved' }, failing);
+  assert.equal(survived.isError, false, 'A failed card never fails the tool');
+
   // ---- Upgrading from the old private layout ------------------------------------
   const legacyHome = await mkdtemp(join(tmpdir(), 'finch-notepad-legacy-'));
   const legacyStorage = join(legacyHome, 'extension-data');
@@ -252,7 +280,7 @@ try {
   process.env.HOME = legacyHome;
   process.env.USERPROFILE = legacyHome;
   activate({
-    storagePath: legacyStorage, subscriptions: [], i18n: { t: () => '' },
+    storagePath: legacyStorage, subscriptions: [], i18n: { t: () => '' }, logger: { warn() {}, info() {} },
     app: { getInfo: async () => ({ assistantName: 'Paia' }) },
     ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
       async createPanel() { return { id: 'legacy-panel' }; } },
