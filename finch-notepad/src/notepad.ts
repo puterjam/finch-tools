@@ -36,6 +36,7 @@ const countButton = byId<HTMLButtonElement>('btnCount');
 const countIcon = byId('countIcon');
 const countValue = byId('countValue');
 const focusButton = byId<HTMLButtonElement>('btnFocusMode');
+const focusLabel = byId('focusLabel');
 const typeButton = byId<HTMLButtonElement>('btnType');
 const countMenu = byId('countMenu');
 const typeMenu = byId('typeMenu');
@@ -189,8 +190,9 @@ function setFocusMode(on: boolean, persist = true): void {
   editor?.setFocusMode(on);
   focusButton.setAttribute('aria-pressed', String(on));
   const key = on ? 'focusOff' : 'focusOn';
+  focusLabel.textContent = t(key);
   focusButton.setAttribute('aria-label', t(key));
-  focusButton.dataset.tip = t(key);
+  delete focusButton.dataset.tip;
   if (persist) store('notepad.focusMode', on ? '1' : null);
   if (on) {
     closePopup(); closeDrawer(false); closeFavMenu(); closeStatusMenus();
@@ -224,7 +226,12 @@ function updateLabels(): void {
   label(listButton, 'list'); label(newButton, 'new');
   label(favButton, 'favList');
   label(findButton, 'find');
-  label(focusButton, focusMode ? 'focusOff' : 'focusOn');
+  // The button carries its state in text; pressed must also be re-applied on
+  // open, or a panel reopened mid-focus shows an unlit button.
+  focusLabel.textContent = t(focusMode ? 'focusOff' : 'focusOn');
+  focusButton.setAttribute('aria-label', t(focusMode ? 'focusOff' : 'focusOn'));
+  focusButton.setAttribute('aria-pressed', String(focusMode));
+  delete focusButton.dataset.tip;
   label(typeButton, 'typeMenu');
   aria(editorRoot, 'editor');
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
@@ -248,7 +255,11 @@ function showTip(target: HTMLElement): void {
   const { offsetWidth: w, offsetHeight: h } = tip;
   const margin = 6;
   tip.style.left = `${Math.max(margin, Math.min(rect.left + rect.width / 2 - w / 2, innerWidth - w - margin))}px`;
-  tip.style.top = `${Math.min(rect.bottom + 6, innerHeight - h - margin)}px`;
+  // Below by default, but the status bar sits at the bottom edge: flip the
+  // bubble above its control instead of clamping it over the text.
+  const below = rect.bottom + 6;
+  const top = below + h + margin <= innerHeight ? below : Math.max(margin, rect.top - h - 6);
+  tip.style.top = `${top}px`;
 }
 function hideTip(): void {
   tip.hidden = true;

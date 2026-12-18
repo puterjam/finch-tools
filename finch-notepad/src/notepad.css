@@ -368,6 +368,7 @@ button:focus-visible,
 /* Same lit state as a toolbar control whose menu is open / a pressed toggle. */
 .status-btn[aria-expanded='true'],
 .status-btn[aria-pressed='true'] { background: var(--np-hover); color: var(--np-text); }
+.status-spacer { flex: 1; }
 .status-icon { display: grid; place-items: center; }
 .status-icon svg { width: 14px; height: 14px; }
 #countValue { font-variant-numeric: tabular-nums; min-width: 1ch; }

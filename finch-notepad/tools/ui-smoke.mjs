@@ -730,12 +730,26 @@ const firstCheckbox = boxes.first();
   await page.setViewportSize({ width: 380, height: 600 });
   await page.waitForTimeout(150);
   assert.deepEqual(await page.locator('#statusbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
-    ['status-sep', 'btnCount', 'btnFocusMode', 'btnType'], 'Weight, focus, type — in that order');
+    ['status-sep', 'btnCount', 'btnType', 'status-spacer', 'btnFocusMode'], 'Count and type on the left, focus on the right');
+  assert.equal(await page.locator('#focusLabel').textContent(), 'Focus mode');
   // Ported count: Markdown scaffolding is not prose. 10 Latin letters + 2 CJK.
   await page.evaluate(() => window.showMarkdown('hello world 中文'));
   await page.waitForTimeout(250);
   assert.equal(await page.locator('#countValue').textContent(), '12', 'Characters: 10 Latin + 2 CJK');
   assert.match(await page.locator('#countIcon').evaluate((el) => el.innerHTML), /<line/, 'Character mode uses the hash');
+  // A status-bar tooltip has no room below the bar: it opens upward, clear of
+  // the control, instead of clamping on top of the numbers.
+  await page.locator('#btnCount').hover();
+  await page.waitForTimeout(420);
+  const statusTip = await page.evaluate(() => {
+    const tip = document.querySelector('#tip').getBoundingClientRect();
+    const button = document.querySelector('#btnCount').getBoundingClientRect();
+    return { hidden: document.querySelector('#tip').hidden, bottom: tip.bottom, top: button.top };
+  });
+  assert.equal(statusTip.hidden, false, 'The status-bar control still has a tooltip');
+  assert.ok(statusTip.bottom <= statusTip.top, `The tooltip sits above the status bar (bottom ${statusTip.bottom} vs ${statusTip.top})`);
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(100);
   await page.locator('#btnCount').click();
   await page.locator('#countMenu').waitFor();
   assert.deepEqual(await page.locator('#countMenu .status-item').allTextContents(), ['By character', 'By word']);
@@ -753,6 +767,7 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.locator('#statusbar').isVisible(), true, 'The status bar stays so the leaf can be toggled back');
   assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.getPropertyValue('--md-focus-opacity')), '0.5');
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#focusLabel').textContent(), 'Exit focus mode', 'The button says what clicking it does');
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('cm-content') ?? false), true,
     'Focus mode lands the caret back in the text');
   // A one-line note still centres its line: the editor pads the content by
@@ -773,6 +788,7 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), false, 'Esc leaves focus mode');
   assert.equal(await page.locator('#toolbar').isVisible(), true);
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('#focusLabel').textContent(), 'Focus mode');
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.cm-content')).paddingTop), '24px',
     'Leaving focus mode restores the ordinary 24px padding');
   // The type menu: compact / comfortable, then the three sizes. No "match app"
@@ -797,6 +813,22 @@ const firstCheckbox = boxes.first();
   await page.locator('#typeMenu .status-item').nth(0).click();
   await page.waitForTimeout(120);
   assert.equal(await page.evaluate(() => localStorage.getItem('notepad.comfort')), null, 'Compact clears the flag');
+  // A panel reopened while focus mode was on must show the button lit: the
+  // pressed state is reapplied with the label on every load, not only when
+  // the button is clicked.
+  await page.locator('#btnFocusMode').click();
+  await page.waitForTimeout(120);
+  await page.reload();
+  await page.locator('.cm-content .cm-line').first().waitFor();
+  await page.waitForTimeout(250);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), true, 'Focus mode survives a reopen');
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'true', 'Reopened focus button is lit');
+  assert.equal(await page.locator('#focusLabel').textContent(), 'Exit focus mode');
+  assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.getPropertyValue('--md-focus-opacity')), '0.5');
+  await page.locator('#btnFocusMode').click();
+  await page.waitForTimeout(120);
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => localStorage.getItem('notepad.focusMode')), null, 'Leaving focus mode clears the flag');
   console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks, find/replace, docked list and the status bar.');
 } finally {
   await browser?.close();
