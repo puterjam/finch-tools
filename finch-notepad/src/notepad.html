@@ -28,6 +28,21 @@
     </button>
   </header>
   <div id="editor" class="editor" aria-label="Note editor"></div>
+  <!-- The writing desk's bottom line: how much has been written, a focus
+       toggle that dims everything but the active line, and the type menu. -->
+  <footer id="statusbar" class="statusbar">
+    <span class="status-sep" aria-hidden="true"></span>
+    <button id="btnCount" class="status-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="countMenu">
+      <span id="countIcon" class="status-icon"></span>
+      <span id="countValue">0</span>
+    </button>
+    <button id="btnFocusMode" class="status-btn" type="button" aria-pressed="false">
+      <span class="status-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.086 18.412A2 2 0 0 1 12.67 19H5v-7.672a2 2 0 0 1 .586-1.414L11.75 3.75a6 6 0 1 1 8.49 8.49z"/><path d="M16 8 2 22"/><path d="M17.488 15H9"/></svg></span>
+    </button>
+    <button id="btnType" class="status-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="typeMenu">
+      <span class="status-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg></span>
+    </button>
+  </footer>
   <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
   <aside id="drawer" class="drawer" inert>
     <div class="drawer-top">
@@ -36,6 +51,8 @@
     <div id="drawerList" class="drawer-list"></div>
   </aside>
   <div id="favMenu" class="fav-menu" role="menu" aria-labelledby="btnFav" hidden></div>
+  <div id="countMenu" class="status-menu" role="menu" hidden></div>
+  <div id="typeMenu" class="status-menu" role="menu" hidden></div>
   <div id="tip" class="tip" role="tooltip" hidden></div>
   <button id="quotePopup" class="quote-popup hidden" type="button" aria-label="Quote">
     <span id="quoteLabel">Quote</span>

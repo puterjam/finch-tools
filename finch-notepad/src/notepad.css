@@ -135,8 +135,10 @@ body {
    CodeMirror's, below); nothing else opts back in. */
 .toolbar,
 .drawer,
+.statusbar,
 .tip,
 .fav-menu,
+.status-menu,
 .quote-popup {
   user-select: none;
   -webkit-user-select: none;
@@ -304,14 +306,15 @@ button:focus-visible,
 .app.docked {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .app.docked > .toolbar { grid-column: 1 / -1; }
 .app.docked > .editor { grid-column: 1; grid-row: 2; min-width: 0; }
+.app.docked > .statusbar { grid-column: 1; grid-row: 3; }
 .app.docked > .drawer {
   position: static;
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 2 / 4;
   width: 300px;
   transform: none;
   transition: none;
@@ -320,6 +323,94 @@ button:focus-visible,
 .app.docked > .drawer-backdrop { display: none; }
 .app.docked.list-off { grid-template-columns: minmax(0, 1fr); }
 .app.docked.list-off > .drawer { display: none; }
+
+/* ---- Status bar: word count, focus mode, type ----
+   A quiet line under the text. The separator on the left is the writing
+   editor's own gesture: it marks the group off from the page rather than
+   boxing it. */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-height: 30px;
+  padding: 3px 10px;
+  border-top: 1px solid var(--np-border);
+  background: var(--np-bg);
+  color: var(--np-text-2);
+}
+.status-sep {
+  width: 1px;
+  height: 14px;
+  margin-right: 6px;
+  background: var(--np-border);
+  flex: none;
+}
+.status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--np-radius-sm);
+  background: transparent;
+  color: var(--np-text-2);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.status-btn:hover { background: var(--np-hover); color: var(--np-text); }
+/* Same lit state as a toolbar control whose menu is open / a pressed toggle. */
+.status-btn[aria-expanded='true'],
+.status-btn[aria-pressed='true'] { background: var(--np-hover); color: var(--np-text); }
+.status-icon { display: grid; place-items: center; }
+.status-icon svg { width: 14px; height: 14px; }
+#countValue { font-variant-numeric: tabular-nums; min-width: 1ch; }
+.status-menu {
+  position: fixed;
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 148px;
+  max-width: min(240px, calc(100vw - 16px));
+  padding: 4px;
+  border: 1px solid var(--np-border);
+  border-radius: 10px;
+  background: var(--np-bg-elevated);
+  box-shadow: var(--np-shadow);
+}
+.status-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--np-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.status-item:hover, .status-item:focus-visible { background: var(--np-hover); outline: none; }
+.status-item[aria-checked='true'] { font-weight: 600; }
+.status-check { width: 12px; height: 12px; flex: none; visibility: hidden; }
+.status-item[aria-checked='true'] .status-check { visibility: visible; }
+.status-sep-line { height: 1px; margin: 4px 3px; background: var(--np-border); border: 0; }
+
+/* Focus mode: the page becomes the text. The toolbar and the list go away;
+   the status bar stays so the leaf (exit) and the count remain reachable.
+   The dimming itself is the editor's (`setFocusMode`). */
+body.focus-mode #toolbar,
+body.focus-mode .drawer,
+body.focus-mode .drawer-backdrop { display: none !important; }
+body.focus-mode .app.docked { grid-template-columns: minmax(0, 1fr); }
 /* Filter tabs only: no panel title, and no close button — the toolbar toggle
    that opened the list is also what closes it. */
 .drawer-top {

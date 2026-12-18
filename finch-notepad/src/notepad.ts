@@ -7,8 +7,8 @@ interface Meta { id: string; file?: string; title: string; source: 'user' | 'ai'
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', revealStale: '没有响应：记事本可能还没重新加载，去工具箱里启用后再试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', revealStale: 'No answer — Notepad may not be reloaded yet. Enable it in Toolcase and try again.', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', revealStale: '没有响应：记事本可能还没重新加载，去工具箱里启用后再试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）', countChar: '按字符', countWord: '按词组', countMenu: '字数统计', countTipChar: '按字符统计 {total} · 非英文 {nonEnglish} · 英文 {english}', countTipWord: '按词组统计 {total} · 非英文 {nonEnglish} · 英文 {english}', focusOn: '专注模式', focusOff: '退出专注模式', typeMenu: '字号与行距', typeCompact: '紧凑', typeComfort: '舒适', sizeAuto: '跟随界面', sizeSmall: '小', sizeMedium: '中', sizeLarge: '大' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', revealStale: 'No answer — Notepad may not be reloaded yet. Enable it in Toolcase and try again.', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)', countChar: 'By character', countWord: 'By word', countMenu: 'Word count', countTipChar: 'Characters {total} · non-English {nonEnglish} · English {english}', countTipWord: 'Words {total} · non-English {nonEnglish} · English {english}', focusOn: 'Focus mode', focusOff: 'Exit focus mode', typeMenu: 'Type size and spacing', typeCompact: 'Compact', typeComfort: 'Comfortable', sizeAuto: 'Match app', sizeSmall: 'Small', sizeMedium: 'Medium', sizeLarge: 'Large' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -31,6 +31,34 @@ const favButton = byId<HTMLButtonElement>('btnFav');
 const findButton = byId<HTMLButtonElement>('btnFind');
 const favMenu = byId('favMenu');
 const tip = byId('tip');
+const statusbar = byId('statusbar');
+const countButton = byId<HTMLButtonElement>('btnCount');
+const countIcon = byId('countIcon');
+const countValue = byId('countValue');
+const focusButton = byId<HTMLButtonElement>('btnFocusMode');
+const typeButton = byId<HTMLButtonElement>('btnType');
+const countMenu = byId('countMenu');
+const typeMenu = byId('typeMenu');
+
+// ---- Status-bar state (word count, focus, type) ---------------------------
+// Everything the writing desk remembers lives beside the note's own prefs:
+// small, local, and tolerating a host where storage is unavailable.
+function stored(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function store(key: string, value: string | null): void {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* storage may be unavailable */ }
+}
+type CountMode = 'character' | 'word';
+let countMode: CountMode = stored('notepad.countMode') === 'word' ? 'word' : 'character';
+let focusMode = stored('notepad.focusMode') === '1';
+let comfortWriting = stored('notepad.comfort') === '1';
+// `null` means "follow the app's message font size", which is what the
+// notepad did before this menu existed. Choosing small/medium/large pins one.
+let pinnedFontSize: number | null = (() => {
+  const value = Number(stored('notepad.fontSize'));
+  return value === 14 || value === 16 || value === 18 ? value : null;
+})();
 
 // Real Lucide geometry (bookmark, file-text, trash), inlined: the page ships
 // without an icon dependency, and a hand-guessed path is the kind of thing a
@@ -39,6 +67,9 @@ const BOOKMARK_PATH = '<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.51
 const FILE_PATH = '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>';
 const TRASH_PATH = '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>';
 const FOLDER_PATH = '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>';
+const HASH_PATH = '<line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/>';
+const WORD_PATH = '<circle cx="7" cy="12" r="3"/><path d="M10 9v6"/><circle cx="17" cy="12" r="3"/><path d="M14 7v8"/><path d="M22 17v1c0 .5-.5 1-1 1H3c-.5 0-1-.5-1-1v-1"/>';
+const CHECK_PATH = '<path d="M20 6 9 17l-5-5"/>';
 const icon = (inner: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 let current: Note | undefined;
 let notes: Meta[] = [];
@@ -109,6 +140,76 @@ function hostFontSize(): number {
   const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--finch-message-font-size'));
   return Number.isFinite(value) && value >= 11 && value <= 22 ? Math.round(value) : 15;
 }
+/** The size actually applied: a pinned choice wins over the app's setting. */
+function activeFontSize(): number {
+  return pinnedFontSize ?? hostFontSize();
+}
+function applyTypography(): void {
+  editor?.setFontSize(activeFontSize());
+  editor?.setComfortWriting(comfortWriting);
+}
+
+// ---- Word count ------------------------------------------------------------
+// Ported from the writing editor: counts rendered prose, not Markdown
+// scaffolding. Frontmatter, fenced/inline code, link targets, HTML and list
+// markers are dropped; `*`, `_`, `~` become separators. Character mode counts
+// Latin letters one by one, word mode groups Latin words while every other
+// letter or digit (Chinese included) stays one unit.
+function countArticle(source: string): { englishWords: number; englishCharacters: number; nonEnglish: number } {
+  const text = String(source || '').replace(/\r\n?/g, '\n')
+    .replace(/^(?:\uFEFF)?---\s*\n[\s\S]*?\n(?:---|\.\.\.)\s*(?=\n|$)/, '\n')
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-+*]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/[*_~]/g, ' ');
+  const englishWordRe = /[A-Za-z]+(?:['’][A-Za-z]+)*(?:-[A-Za-z]+(?:['’][A-Za-z]+)*)*/g;
+  const englishWords = (text.match(englishWordRe) || []).length;
+  const englishCharacters = Array.from(text).filter((char) => /[A-Za-z]/.test(char)).length;
+  const nonEnglish = Array.from(text.replace(englishWordRe, ' '))
+    .filter((char) => /[\p{L}\p{N}]/u.test(char)).length;
+  return { englishWords, englishCharacters, nonEnglish };
+}
+let countTimer = 0;
+function updateCount(): void {
+  const counts = countArticle(editor?.getValue() ?? '');
+  const english = countMode === 'character' ? counts.englishCharacters : counts.englishWords;
+  const total = counts.nonEnglish + english;
+  countValue.textContent = String(total);
+  countIcon.innerHTML = icon(countMode === 'character' ? HASH_PATH : WORD_PATH);
+  const tipText = (countMode === 'character' ? t('countTipChar') : t('countTipWord'))
+    .replace('{total}', String(total))
+    .replace('{nonEnglish}', String(counts.nonEnglish))
+    .replace('{english}', String(english));
+  countButton.dataset.tip = tipText;
+  countButton.setAttribute('aria-label', tipText);
+}
+/** Debounced: every keystroke re-counts, but nobody reads a number mid-word. */
+function scheduleCount(): void {
+  clearTimeout(countTimer);
+  countTimer = window.setTimeout(updateCount, 120);
+}
+
+// ---- Focus mode ------------------------------------------------------------
+function setFocusMode(on: boolean, persist = true): void {
+  focusMode = on;
+  document.body.classList.toggle('focus-mode', on);
+  editor?.setFocusMode(on);
+  focusButton.setAttribute('aria-pressed', String(on));
+  const key = on ? 'focusOff' : 'focusOn';
+  focusButton.setAttribute('aria-label', t(key));
+  focusButton.dataset.tip = t(key);
+  if (persist) store('notepad.focusMode', on ? '1' : null);
+  if (on) {
+    closePopup(); closeDrawer(false); closeFavMenu(); closeStatusMenus();
+    editor?.focus();
+  }
+  // Hiding the toolbar changes its height; the drawer's top offset reads it.
+  syncToolbarHeight();
+}
 
 function report(key: keyof typeof copy.en, detail = ''): void {
   statusKey = key;
@@ -134,6 +235,8 @@ function updateLabels(): void {
   label(listButton, 'list'); label(newButton, 'new');
   label(favButton, 'favList');
   label(findButton, 'find');
+  label(focusButton, focusMode ? 'focusOff' : 'focusOn');
+  label(typeButton, 'typeMenu');
   aria(editorRoot, 'editor');
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
   aria(popup, quoteKey);
@@ -141,6 +244,7 @@ function updateLabels(): void {
   drawer.setAttribute('aria-label', t('list'));
   retry.textContent = t('retry');
   if (failed) retry.title = t(statusKey);
+  updateCount();
   syncPanelTitle(); renderList();
 }
 // Tooltip placement: centred under the control, clamped to the viewport.
@@ -283,7 +387,9 @@ function bind(note: Note, resume: boolean): void {
   if (changed) {
     editor?.destroy(); // Undo history belongs only to this note.
     editor = window.MarkdownCodeMirror.create({
-      parent: editorRoot, value: note.markdown, onChange: save, onPasteImage: pasteImage,
+      parent: editorRoot, value: note.markdown,
+      onChange: (markdown) => { save(markdown); scheduleCount(); },
+      onPasteImage: pasteImage,
       onOpenImage: (src) => {
         try {
           const url = new URL(src);
@@ -296,7 +402,8 @@ function bind(note: Note, resume: boolean): void {
         } catch { /* Not a stored clipboard image. */ }
       },
     });
-    editor.setFontSize(hostFontSize());
+    applyTypography();
+    editor.setFocusMode(focusMode);
     // A different note: put the reader back where they left it (a brand-new
     // page has nothing saved and lands at the top; `fresh` moves the caret).
     restoreView(note.id);
@@ -306,6 +413,8 @@ function bind(note: Note, resume: boolean): void {
   // `setSwitching(false)` above ran before the first editor existed, so the
   // find button's "no editor yet" state is settled here.
   findButton.disabled = !api || !editor;
+  // The count follows the note that is now on screen, not the previous one.
+  updateCount();
   // Loading a note closes the sheet so the text is visible — but a docked
   // column is not covering anything, and folding it on every note switch
   // would make the toggle feel possessed.
@@ -536,6 +645,7 @@ function renderFavMenu(): void {
 }
 function openFavMenu(): void {
   dropTip();
+  closeStatusMenus();
   renderFavMenu();
   favMenu.hidden = false;
   const rect = favButton.getBoundingClientRect();
@@ -554,6 +664,90 @@ function closeFavMenu(restore = false): void {
   favMenu.hidden = true;
   favButton.setAttribute('aria-expanded', 'false');
   if (restore) favButton.focus();
+}
+
+// ---- Status-bar menus (count mode, type) -----------------------------------
+// The bar sits at the bottom, so its menus open upward from their button.
+let openStatusMenuEl: HTMLElement | null = null;
+function statusItem(label: string, checked: boolean, pick: () => void): HTMLButtonElement {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'status-item';
+  item.setAttribute('role', 'menuitemradio');
+  item.setAttribute('aria-checked', String(checked));
+  const text = document.createElement('span');
+  text.textContent = label;
+  const check = document.createElement('span');
+  check.className = 'status-check';
+  check.innerHTML = icon(CHECK_PATH);
+  item.append(text, check);
+  item.addEventListener('click', (event) => { event.stopPropagation(); pick(); });
+  return item;
+}
+function statusSeparator(): HTMLElement {
+  const line = document.createElement('hr');
+  line.className = 'status-sep-line';
+  return line;
+}
+function renderCountMenu(): void {
+  countMenu.replaceChildren(
+    statusItem(t('countChar'), countMode === 'character', () => pickCountMode('character')),
+    statusItem(t('countWord'), countMode === 'word', () => pickCountMode('word')),
+  );
+}
+function renderTypeMenu(): void {
+  typeMenu.replaceChildren(
+    statusItem(t('typeCompact'), !comfortWriting, () => pickComfort(false)),
+    statusItem(t('typeComfort'), comfortWriting, () => pickComfort(true)),
+    statusSeparator(),
+    statusItem(t('sizeAuto'), pinnedFontSize === null, () => pickFontSize(null)),
+    statusItem(t('sizeSmall'), pinnedFontSize === 14, () => pickFontSize(14)),
+    statusItem(t('sizeMedium'), pinnedFontSize === 16, () => pickFontSize(16)),
+    statusItem(t('sizeLarge'), pinnedFontSize === 18, () => pickFontSize(18)),
+  );
+}
+function pickCountMode(mode: CountMode): void {
+  countMode = mode;
+  store('notepad.countMode', mode);
+  updateCount();
+  closeStatusMenus(true);
+}
+function pickComfort(on: boolean): void {
+  comfortWriting = on;
+  store('notepad.comfort', on ? '1' : null);
+  applyTypography();
+  closeStatusMenus(true);
+}
+function pickFontSize(size: number | null): void {
+  pinnedFontSize = size;
+  store('notepad.fontSize', size === null ? null : String(size));
+  applyTypography();
+  closeStatusMenus(true);
+}
+function closeStatusMenus(restore = false): void {
+  const menu = openStatusMenuEl;
+  if (!menu) return;
+  openStatusMenuEl = null;
+  menu.hidden = true;
+  const button = menu === countMenu ? countButton : typeButton;
+  button.setAttribute('aria-expanded', 'false');
+  if (restore) button.focus();
+}
+function openStatusMenu(menu: HTMLElement, button: HTMLButtonElement): void {
+  if (openStatusMenuEl === menu) { closeStatusMenus(true); return; }
+  dropTip();
+  closeFavMenu();
+  closeStatusMenus();
+  menu.hidden = false;
+  const rect = button.getBoundingClientRect();
+  const margin = 8;
+  const { offsetWidth: w, offsetHeight: h } = menu;
+  menu.style.left = `${Math.max(margin, Math.min(rect.left, innerWidth - w - margin))}px`;
+  // Above the bar, 6px clear of the button (and of the viewport edge).
+  menu.style.top = `${Math.max(margin, rect.top - h - 6)}px`;
+  openStatusMenuEl = menu;
+  button.setAttribute('aria-expanded', 'true');
+  menu.querySelector<HTMLElement>('.status-item')?.focus();
 }
 
 // No dialog: the row's own button already asked for the second click, so this
@@ -688,7 +882,9 @@ function offerQuote(): void {
   cancelAnimationFrame(selectionFrame);
   selectionFrame = requestAnimationFrame(() => {
     const selection = editor?.getSelection();
-    if (!selection?.text.trim() || switching || !drawer.inert) { closePopup(); return; }
+    // Focus mode dims everything but the line being written; a quote bubble
+    // hovering over the text would be one more thing in the way.
+    if (!selection?.text.trim() || switching || !drawer.inert || focusMode) { closePopup(); return; }
     picker = selection;
     popup.classList.remove('hidden');
     const margin = 8;
@@ -746,7 +942,7 @@ if (api) {
         updateLabels();
         // The host may have reset the tab label while the panel was closed.
         syncPanelTitle(true);
-        editor?.setFontSize(hostFontSize());
+        applyTypography();
         // A delivery card opens this panel with the note it points at. The
         // message repeats on every payload change, so only act when it asks for
         // a different note than the one on screen.
@@ -801,7 +997,8 @@ if (api) {
           // would replace the document and lose both the scroll anchor and the
           // cue that something changed.
           editor?.applyExternalValue(note.markdown);
-    sentText = note.markdown;
+          sentText = note.markdown;
+          scheduleCount();
           closePopup(); syncPanelTitle();
         }
         break;
@@ -841,6 +1038,9 @@ newButton.addEventListener('click', () => {
 listButton.addEventListener('click', toggleList);
 favButton.addEventListener('click', () => { favMenu.hidden ? openFavMenu() : closeFavMenu(true); });
 findButton.addEventListener('click', () => openFind());
+countButton.addEventListener('click', () => { renderCountMenu(); openStatusMenu(countMenu, countButton); });
+typeButton.addEventListener('click', () => { renderTypeMenu(); openStatusMenu(typeMenu, typeButton); });
+focusButton.addEventListener('click', () => setFocusMode(!focusMode));
 backdrop.addEventListener('click', () => closeDrawer(true));
 retry.addEventListener('click', () => editor ? save(editor.getValue()) : request('ready'));
 editorRoot.addEventListener('mouseup', () => { offerQuote(); rememberView(); });
@@ -863,6 +1063,9 @@ document.addEventListener('pointerdown', (e) => {
   // The favorites menu is a popover: a click anywhere else dismisses it, the
   // same way the quote pill behaves.
   if (!favMenu.contains(target) && !favButton.contains(target)) closeFavMenu();
+  // A status menu closes on any click outside itself and its button.
+  if (openStatusMenuEl && !openStatusMenuEl.contains(target)
+    && !countButton.contains(target) && !typeButton.contains(target)) closeStatusMenus();
   // The delete confirmation also waits for a click elsewhere — moving the
   // pointer away is not a decision, so the trash only comes back when the user
   // actually clicks somewhere else (or presses Escape).
@@ -919,6 +1122,7 @@ document.addEventListener('keydown', (e) => {
   if (e.defaultPrevented) return;
   if (!popup.classList.contains('hidden')) { closePopup(); editor?.focus(); }
   else if (!favMenu.hidden) closeFavMenu(true);
+  else if (openStatusMenuEl) closeStatusMenus(true);
   else if (drawerList.querySelector('.note-row.confirming')) {
     // Escape backs out of the in-place delete confirmation before it closes
     // the drawer.
@@ -928,10 +1132,13 @@ document.addEventListener('keydown', (e) => {
   }
   else if (!docked && !drawer.inert) closeDrawer(true);
   else if (editor?.findOpen()) editor.toggleFind();
+  else if (focusMode) setFocusMode(false);
 });
 updateLabels();
 syncToolbarHeight();
 applyDock();
+// Restored state that only touches the page (the editor applies it on bind).
+document.body.classList.toggle('focus-mode', focusMode);
 try {
   const stored = localStorage.getItem('notepad.filter');
   if (stored === 'all' || stored === 'fav' || stored === 'user' || stored === 'ai') filter = stored;

@@ -686,11 +686,14 @@ const firstCheckbox = boxes.first();
     const editor = document.querySelector('#editor').getBoundingClientRect();
     const drawer = document.querySelector('#drawer').getBoundingClientRect();
     const toolbar = document.querySelector('#toolbar').getBoundingClientRect();
+    const statusbar = document.querySelector('#statusbar').getBoundingClientRect();
     return { editorRight: editor.right, drawerLeft: drawer.left, drawerRight: drawer.right,
-      editorWidth: editor.width, toolbarRight: toolbar.right };
+      editorWidth: editor.width, toolbarRight: toolbar.right, statusbarRight: statusbar.right };
   });
   assert.ok(boxesNow.drawerLeft >= boxesNow.editorRight - 1, 'The list sits beside the editor, not over it');
   assert.equal(Math.round(boxesNow.drawerRight), Math.round(boxesNow.toolbarRight), 'The column ends at the panel edge');
+  // The status bar belongs to the text column only; the list runs full height.
+  assert.equal(Math.round(boxesNow.statusbarRight), Math.round(boxesNow.editorRight), 'The status bar stops at the list');
   assert.ok(boxesNow.editorWidth >= 750, `A 1400px panel leaves the editor room, got ${boxesNow.editorWidth}`);
   // Choosing a note must not fold the column away.
   await page.locator('.note-row').first().click();
@@ -720,7 +723,62 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.evaluate(() => document.querySelector('#app').classList.contains('docked')), true,
     '901px pins the list');
   assert.equal(await page.locator('#drawer').isVisible(), true);
-  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks, find/replace and the docked list.');
+  // ---- Status bar: word count, focus mode, type --------------------------------
+  await page.setViewportSize({ width: 380, height: 600 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await page.locator('#statusbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
+    ['status-sep', 'btnCount', 'btnFocusMode', 'btnType'], 'Weight, focus, type — in that order');
+  // Ported count: Markdown scaffolding is not prose. 10 Latin letters + 2 CJK.
+  await page.evaluate(() => window.showMarkdown('hello world 中文'));
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('#countValue').textContent(), '12', 'Characters: 10 Latin + 2 CJK');
+  assert.match(await page.locator('#countIcon').evaluate((el) => el.innerHTML), /<line/, 'Character mode uses the hash');
+  await page.locator('#btnCount').click();
+  await page.locator('#countMenu').waitFor();
+  assert.deepEqual(await page.locator('#countMenu .status-item').allTextContents(), ['By character', 'By word']);
+  assert.equal(await page.locator('#countMenu .status-item').first().getAttribute('aria-checked'), 'true');
+  await page.locator('#countMenu .status-item').nth(1).click();
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('#countValue').textContent(), '4', 'Words: 2 Latin + 2 CJK');
+  assert.match(await page.locator('#countIcon').evaluate((el) => el.innerHTML), /<circle/, 'Word mode uses the whole-word icon');
+  assert.equal(await page.locator('#countMenu').isVisible(), false, 'Choosing closes the menu');
+  // Focus mode: toolbar and list go, the active line stays bright and centred.
+  await page.locator('#btnFocusMode').click();
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), true);
+  assert.equal(await page.locator('#toolbar').isVisible(), false, 'The toolbar leaves in focus mode');
+  assert.equal(await page.locator('#statusbar').isVisible(), true, 'The status bar stays so the leaf can be toggled back');
+  assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.getPropertyValue('--md-focus-opacity')), '0.5');
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('cm-content') ?? false), true,
+    'Focus mode lands the caret back in the text');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), false, 'Esc leaves focus mode');
+  assert.equal(await page.locator('#toolbar').isVisible(), true);
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'false');
+  // The type menu: compact / comfortable, then the three sizes (or follow app).
+  await page.locator('#btnType').click();
+  await page.locator('#typeMenu').waitFor();
+  assert.deepEqual(await page.locator('#typeMenu .status-item').allTextContents(),
+    ['Compact', 'Comfortable', 'Match app', 'Small', 'Medium', 'Large']);
+  assert.equal(await page.locator('#typeMenu .status-item').nth(2).getAttribute('aria-checked'), 'true',
+    'Follow-the-app is the default, like the notepad always did');
+  await page.locator('#typeMenu .status-item').nth(5).click();
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.fontSize), '18px', 'Large is 18px');
+  assert.equal(await page.evaluate(() => localStorage.getItem('notepad.fontSize')), '18');
+  await page.locator('#btnType').click();
+  await page.locator('#typeMenu .status-item').nth(1).click();
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#editor > .cm-editor')).getPropertyValue('--md-line-ratio').trim()),
+    '2', 'Comfortable opens the line spacing to 2.0');
+  assert.equal(await page.evaluate(() => localStorage.getItem('notepad.comfort')), '1');
+  await page.locator('#btnType').click();
+  await page.locator('#typeMenu .status-item').nth(2).click();
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => localStorage.getItem('notepad.fontSize')), null, 'Match app clears the pinned size');
+  console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks, find/replace, docked list and the status bar.');
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.close(resolve));
