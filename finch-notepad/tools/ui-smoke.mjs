@@ -730,7 +730,7 @@ const firstCheckbox = boxes.first();
   await page.setViewportSize({ width: 380, height: 600 });
   await page.waitForTimeout(150);
   assert.deepEqual(await page.locator('#statusbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
-    ['status-sep', 'btnCount', 'btnType', 'status-spacer', 'btnFocusMode'], 'Count and type on the left, focus on the right');
+    ['btnCount', 'btnType', 'status-spacer', 'btnFocusMode'], 'Count and type on the left, focus on the right');
     // Ported count: Markdown scaffolding is not prose. 10 Latin letters + 2 CJK.
   await page.evaluate(() => window.showMarkdown('hello world 中文'));
   await page.waitForTimeout(250);

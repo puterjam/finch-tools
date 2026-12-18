@@ -328,9 +328,8 @@ button:focus-visible,
 .app.docked.list-off > .drawer { display: none; }
 
 /* ---- Status bar: word count, focus mode, type ----
-   A quiet line under the text. The separator on the left is the writing
-   editor's own gesture: it marks the group off from the page rather than
-   boxing it. */
+   A quiet line under the text: numbers on the left, the focus toggle on the
+   right, no rule between them. */
 .statusbar {
   display: flex;
   align-items: center;
@@ -341,13 +340,6 @@ button:focus-visible,
   border-top: 1px solid var(--np-border);
   background: var(--np-bg);
   color: var(--np-text-2);
-}
-.status-sep {
-  width: 1px;
-  height: 14px;
-  margin-right: 6px;
-  background: var(--np-border);
-  flex: none;
 }
 .status-btn {
   display: inline-flex;
