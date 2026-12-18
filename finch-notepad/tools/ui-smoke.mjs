@@ -731,8 +731,7 @@ const firstCheckbox = boxes.first();
   await page.waitForTimeout(150);
   assert.deepEqual(await page.locator('#statusbar > *').evaluateAll((els) => els.map((el) => el.id || el.className)),
     ['status-sep', 'btnCount', 'btnType', 'status-spacer', 'btnFocusMode'], 'Count and type on the left, focus on the right');
-  assert.equal(await page.locator('#focusLabel').textContent(), 'Focus mode');
-  // Ported count: Markdown scaffolding is not prose. 10 Latin letters + 2 CJK.
+    // Ported count: Markdown scaffolding is not prose. 10 Latin letters + 2 CJK.
   await page.evaluate(() => window.showMarkdown('hello world 中文'));
   await page.waitForTimeout(250);
   assert.equal(await page.locator('#countValue').textContent(), '12', 'Characters: 10 Latin + 2 CJK');
@@ -767,7 +766,7 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.locator('#statusbar').isVisible(), true, 'The status bar stays so the leaf can be toggled back');
   assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.getPropertyValue('--md-focus-opacity')), '0.5');
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('#focusLabel').textContent(), 'Exit focus mode', 'The button says what clicking it does');
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('data-tip'), 'Exit focus mode', 'The tooltip says what clicking it does');
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('cm-content') ?? false), true,
     'Focus mode lands the caret back in the text');
   // A one-line note still centres its line: the editor pads the content by
@@ -788,7 +787,7 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), false, 'Esc leaves focus mode');
   assert.equal(await page.locator('#toolbar').isVisible(), true);
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'false');
-  assert.equal(await page.locator('#focusLabel').textContent(), 'Focus mode');
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('data-tip'), 'Focus mode', 'The tooltip returns to the way in');
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.cm-content')).paddingTop), '24px',
     'Leaving focus mode restores the ordinary 24px padding');
   // The type menu: compact / comfortable, then the three sizes. No "match app"
@@ -823,7 +822,7 @@ const firstCheckbox = boxes.first();
   await page.waitForTimeout(250);
   assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), true, 'Focus mode survives a reopen');
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'true', 'Reopened focus button is lit');
-  assert.equal(await page.locator('#focusLabel').textContent(), 'Exit focus mode');
+  assert.equal(await page.locator('#btnFocusMode').getAttribute('data-tip'), 'Exit focus mode');
   assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.getPropertyValue('--md-focus-opacity')), '0.5');
   await page.locator('#btnFocusMode').click();
   await page.waitForTimeout(120);

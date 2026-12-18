@@ -40,12 +40,10 @@
       <span class="status-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg></span>
     </button>
     <span class="status-spacer" aria-hidden="true"></span>
-    <!-- Focus mode sits at the right end with words: it is a state you can be
-         left in (and the only way out when the toolbar is gone), so it says
-         what it is and what clicking does. -->
+    <!-- Focus mode sits at the right end of the bar; its tooltip names the
+         state (and what clicking does when it is on). -->
     <button id="btnFocusMode" class="status-btn" type="button" aria-pressed="false">
       <span class="status-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.086 18.412A2 2 0 0 1 12.67 19H5v-7.672a2 2 0 0 1 .586-1.414L11.75 3.75a6 6 0 1 1 8.49 8.49z"/><path d="M16 8 2 22"/><path d="M17.488 15H9"/></svg></span>
-      <span id="focusLabel" class="status-label">专注模式</span>
     </button>
   </footer>
   <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>

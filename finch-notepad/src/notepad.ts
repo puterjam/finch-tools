@@ -36,7 +36,6 @@ const countButton = byId<HTMLButtonElement>('btnCount');
 const countIcon = byId('countIcon');
 const countValue = byId('countValue');
 const focusButton = byId<HTMLButtonElement>('btnFocusMode');
-const focusLabel = byId('focusLabel');
 const typeButton = byId<HTMLButtonElement>('btnType');
 const countMenu = byId('countMenu');
 const typeMenu = byId('typeMenu');
@@ -190,9 +189,8 @@ function setFocusMode(on: boolean, persist = true): void {
   editor?.setFocusMode(on);
   focusButton.setAttribute('aria-pressed', String(on));
   const key = on ? 'focusOff' : 'focusOn';
-  focusLabel.textContent = t(key);
   focusButton.setAttribute('aria-label', t(key));
-  delete focusButton.dataset.tip;
+  focusButton.dataset.tip = t(key);
   if (persist) store('notepad.focusMode', on ? '1' : null);
   if (on) {
     closePopup(); closeDrawer(false); closeFavMenu(); closeStatusMenus();
@@ -226,12 +224,11 @@ function updateLabels(): void {
   label(listButton, 'list'); label(newButton, 'new');
   label(favButton, 'favList');
   label(findButton, 'find');
-  // The button carries its state in text; pressed must also be re-applied on
-  // open, or a panel reopened mid-focus shows an unlit button.
-  focusLabel.textContent = t(focusMode ? 'focusOff' : 'focusOn');
+  // Pressed and the tooltip must be re-applied on open, or a panel reopened
+  // mid-focus shows an unlit button whose tip still says "focus mode".
   focusButton.setAttribute('aria-label', t(focusMode ? 'focusOff' : 'focusOn'));
+  focusButton.dataset.tip = t(focusMode ? 'focusOff' : 'focusOn');
   focusButton.setAttribute('aria-pressed', String(focusMode));
-  delete focusButton.dataset.tip;
   label(typeButton, 'typeMenu');
   aria(editorRoot, 'editor');
   const quoteKey = scope === 'appView' ? 'chat' : 'quote';
