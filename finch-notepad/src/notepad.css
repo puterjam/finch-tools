@@ -208,7 +208,7 @@ button:focus-visible,
    it (the whole gutter+content pair is centred by the scroller). Narrow panels
    never reach the cap, so they keep the plain 18px inset. */
 .editor > .cm-editor {
-  --note-measure: 870px;
+  --note-measure: 710px;
 }
 .editor > .cm-editor > .cm-scroller {
   justify-content: center;
@@ -225,13 +225,16 @@ button:focus-visible,
      together are exactly `--note-inset` from the numbers and from the column's
      own right edge. */
   padding-inline: calc(var(--note-inset) - var(--note-line-pad));
-  padding-block: 1.5rem;
+  /* Focus mode raises this to (viewport - one line)/2 so the active line can
+     sit at screen-centre even in a one-line note (see applyFocusPadding);
+     1.5rem is the resting height. */
+  padding-block: var(--md-focus-pad-y, 1.5rem);
 }
 /* Once the column hits its measure it is centred on the pane, and the numbers
    leave the row: they stay against the pane's left edge and the text centres
    across the full width. Narrow panels keep the gutter in the flow, where it
    sits 16px from the text as before. */
-@container note-editor (min-width: 899px) {
+@container note-editor (min-width: 766px) {
   .editor > .cm-editor > .cm-scroller > .cm-gutters {
     position: absolute !important;
     left: 0;

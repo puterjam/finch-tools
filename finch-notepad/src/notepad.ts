@@ -7,8 +7,8 @@ interface Meta { id: string; file?: string; title: string; source: 'user' | 'ai'
 interface Note extends Meta { path: string; markdown: string }
 
 const copy = {
-  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', revealStale: '没有响应：记事本可能还没重新加载，去工具箱里启用后再试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）', countChar: '按字符', countWord: '按词组', countMenu: '字数统计', countTipChar: '按字符统计 {total} · 非英文 {nonEnglish} · 英文 {english}', countTipWord: '按词组统计 {total} · 非英文 {nonEnglish} · 英文 {english}', focusOn: '专注模式', focusOff: '退出专注模式', typeMenu: '字号与行距', typeCompact: '紧凑', typeComfort: '舒适', sizeAuto: '跟随界面', sizeSmall: '小', sizeMedium: '中', sizeLarge: '大' },
-  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', revealStale: 'No answer — Notepad may not be reloaded yet. Enable it in Toolcase and try again.', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)', countChar: 'By character', countWord: 'By word', countMenu: 'Word count', countTipChar: 'Characters {total} · non-English {nonEnglish} · English {english}', countTipWord: 'Words {total} · non-English {nonEnglish} · English {english}', focusOn: 'Focus mode', focusOff: 'Exit focus mode', typeMenu: 'Type size and spacing', typeCompact: 'Compact', typeComfort: 'Comfortable', sizeAuto: 'Match app', sizeSmall: 'Small', sizeMedium: 'Medium', sizeLarge: 'Large' },
+  zh: { app: '记事本', untitled: '无标题', saved: '已保存', saving: '保存中…', error: '操作失败，可重试', list: '打开记事', all: '全部', tabMine: '我的', tabBy: '由Finch创建', favTab: '收藏', emptyList: '这里还没有记事', new: '新建记事', close: '关闭', delete: '删除记事', deleteConfirm: '确认删除', deleteFailed: '删除失败，可重试', reveal: '在文件夹中显示', revealFailed: '无法打开文件夹', revealStale: '没有响应：记事本可能还没重新加载，去工具箱里启用后再试', quote: '引用到输入框', chat: '引用到新对话', quoteFailed: '无法加入输入框', pasteFailed: '图片粘贴失败', pasting: '正在保存图片…', editor: 'Markdown 编辑器', loading: '正在打开…', retry: '重试', fav: '收藏', unfav: '取消收藏', favList: '收藏夹', favEmpty: '还没有收藏的记事', find: '查找替换（⌃⌥F）', countChar: '按字符', countWord: '按词组', countMenu: '字数统计', countTipChar: '按字符统计 {total} · 非英文 {nonEnglish} · 英文 {english}', countTipWord: '按词组统计 {total} · 非英文 {nonEnglish} · 英文 {english}', focusOn: '专注模式', focusOff: '退出专注模式', typeMenu: '字号与行距', typeCompact: '紧凑', typeComfort: '舒适', sizeSmall: '小', sizeMedium: '中', sizeLarge: '大' },
+  en: { app: 'Notepad', untitled: 'Untitled', saved: 'Saved', saving: 'Saving…', error: 'Could not complete the operation', list: 'Open note', all: 'All', tabMine: 'Mine', tabBy: 'By Finch', favTab: 'Starred', emptyList: 'No notes here yet', new: 'New note', close: 'Close', delete: 'Delete note', deleteConfirm: 'Delete', deleteFailed: 'Could not delete — try again', reveal: 'Show in folder', revealFailed: 'Could not open the folder', revealStale: 'No answer — Notepad may not be reloaded yet. Enable it in Toolcase and try again.', quote: 'Quote in composer', chat: 'Quote in a new chat', quoteFailed: 'Could not add the quote', pasteFailed: 'Could not paste the image', pasting: 'Saving image…', editor: 'Markdown editor', loading: 'Opening…', retry: 'Retry', fav: 'Add to favorites', unfav: 'Remove from favorites', favList: 'Favorites', favEmpty: 'No favorites yet', find: 'Find and replace (Ctrl+Alt+F)', countChar: 'By character', countWord: 'By word', countMenu: 'Word count', countTipChar: 'Characters {total} · non-English {nonEnglish} · English {english}', countTipWord: 'Words {total} · non-English {nonEnglish} · English {english}', focusOn: 'Focus mode', focusOff: 'Exit focus mode', typeMenu: 'Type size and spacing', typeCompact: 'Compact', typeComfort: 'Comfortable', sizeSmall: 'Small', sizeMedium: 'Medium', sizeLarge: 'Large' },
 };
 let lang: keyof typeof copy = 'zh';
 let locale = 'zh-CN';
@@ -53,11 +53,11 @@ type CountMode = 'character' | 'word';
 let countMode: CountMode = stored('notepad.countMode') === 'word' ? 'word' : 'character';
 let focusMode = stored('notepad.focusMode') === '1';
 let comfortWriting = stored('notepad.comfort') === '1';
-// `null` means "follow the app's message font size", which is what the
-// notepad did before this menu existed. Choosing small/medium/large pins one.
-let pinnedFontSize: number | null = (() => {
+// The app does not vary its message font size, so this is simply a personal
+// choice: small 14 / medium 16 (default) / large 18.
+let fontSizePx: number = (() => {
   const value = Number(stored('notepad.fontSize'));
-  return value === 14 || value === 16 || value === 18 ? value : null;
+  return value === 14 || value === 18 ? value : 16;
 })();
 
 // Real Lucide geometry (bookmark, file-text, trash), inlined: the page ships
@@ -133,19 +133,8 @@ function fullStamp(value: number): string {
   if (Number.isNaN(date.getTime())) return '';
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
-// Follow the user's Finch font-size setting instead of pinning 16px: the
-// message token is what the rest of the app scales by, so the notepad reads
-// like the conversation it sits next to.
-function hostFontSize(): number {
-  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--finch-message-font-size'));
-  return Number.isFinite(value) && value >= 11 && value <= 22 ? Math.round(value) : 15;
-}
-/** The size actually applied: a pinned choice wins over the app's setting. */
-function activeFontSize(): number {
-  return pinnedFontSize ?? hostFontSize();
-}
 function applyTypography(): void {
-  editor?.setFontSize(activeFontSize());
+  editor?.setFontSize(fontSizePx);
   editor?.setComfortWriting(comfortWriting);
 }
 
@@ -700,10 +689,9 @@ function renderTypeMenu(): void {
     statusItem(t('typeCompact'), !comfortWriting, () => pickComfort(false)),
     statusItem(t('typeComfort'), comfortWriting, () => pickComfort(true)),
     statusSeparator(),
-    statusItem(t('sizeAuto'), pinnedFontSize === null, () => pickFontSize(null)),
-    statusItem(t('sizeSmall'), pinnedFontSize === 14, () => pickFontSize(14)),
-    statusItem(t('sizeMedium'), pinnedFontSize === 16, () => pickFontSize(16)),
-    statusItem(t('sizeLarge'), pinnedFontSize === 18, () => pickFontSize(18)),
+    statusItem(t('sizeSmall'), fontSizePx === 14, () => pickFontSize(14)),
+    statusItem(t('sizeMedium'), fontSizePx === 16, () => pickFontSize(16)),
+    statusItem(t('sizeLarge'), fontSizePx === 18, () => pickFontSize(18)),
   );
 }
 function pickCountMode(mode: CountMode): void {
@@ -718,9 +706,9 @@ function pickComfort(on: boolean): void {
   applyTypography();
   closeStatusMenus(true);
 }
-function pickFontSize(size: number | null): void {
-  pinnedFontSize = size;
-  store('notepad.fontSize', size === null ? null : String(size));
+function pickFontSize(size: number): void {
+  fontSizePx = size;
+  store('notepad.fontSize', String(size));
   applyTypography();
   closeStatusMenus(true);
 }

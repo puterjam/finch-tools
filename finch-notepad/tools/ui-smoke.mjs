@@ -473,8 +473,11 @@ assert.ok(panelTitles.indexOf('未命名笔记') > panelTitles.indexOf('Selected
   await page.keyboard.press('Escape');
   assert.equal(await favMenu.isVisible(), false);
   assert.equal(await page.locator('#btnFav').getAttribute('aria-expanded'), 'false');
+  // The app has no font-size setting to follow: the editor is a fixed 16px
+  // (medium) until the type menu says otherwise, even when the host's message
+  // token says 15px.
   assert.equal(await page.locator('.cm-editor').first().evaluate((el) => getComputedStyle(el).fontSize),
-    '15px', 'Editor follows the host font size instead of a fixed 16px');
+    '16px', 'Editor keeps its own 16px default instead of following the host');
   await page.getByRole('button', { name: /AI memo/ }).click();
   await page.locator('.cm-content').getByText('AI memo').waitFor();
 assert.equal(await page.evaluate(() => window.events.filter((m) => m.type === 'panelTitle').at(-1).title), 'AI memo');
@@ -555,12 +558,12 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
     assert.ok(Math.abs(box.padLeft - box.padRight) < 0.5, `Uneven padding at ${width}px: ${box.padLeft} / ${box.padRight}`);
     assert.ok(Math.abs(box.visible - 18) < 0.5, `The visible inset is ${box.visible}px, not 18px`);
     assert.equal(box.ai, false);
-    if (box.textWidth >= 868) {
-      // Capped: the reading column is 870 wide and centred, while the line
+    if (box.textWidth >= 708) {
+      // Capped: the reading column is 710 wide and centred, while the line
       // numbers stay pinned to the pane's left edge. The column still reserves
       // the gutter's box, so its centre sits half a gutter (14px) right of the
       // pane's — the tolerance is the gutter width, not slop.
-      assert.ok(Math.abs(box.textWidth - 870) < 2, `The column is ${box.textWidth}px wide, not 870px`);
+      assert.ok(Math.abs(box.textWidth - 710) < 2, `The column is ${box.textWidth}px wide, not 710px`);
       assert.ok(Math.abs(box.outsideLeft - box.outsideRight) <= 30, `The capped column is off centre: ${box.outsideLeft} / ${box.outsideRight}`);
       assert.ok(Math.abs(box.gutterLeft) < 1, `The numbers must stay on the left, at ${box.gutterLeft}px`);
     } else {
@@ -752,19 +755,35 @@ const firstCheckbox = boxes.first();
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('cm-content') ?? false), true,
     'Focus mode lands the caret back in the text');
+  // A one-line note still centres its line: the editor pads the content by
+  // (viewport - line) / 2, and the stylesheet's padding-block has to let that
+  // through (it reads --md-focus-pad-y).
+  await page.waitForTimeout(150);
+  const lineCentre = await page.evaluate(() => {
+    const scroller = document.querySelector('.cm-scroller').getBoundingClientRect();
+    const line = document.querySelector('.cm-activeLine')?.getBoundingClientRect();
+    return line ? Math.round((line.top + line.height / 2) - (scroller.top + scroller.height / 2)) : null;
+  });
+  assert.ok(lineCentre !== null && Math.abs(lineCentre) <= 2,
+    `The active line sits at screen centre in a short note (off by ${lineCentre}px)`);
+  assert.ok(parseFloat(await page.evaluate(() => getComputedStyle(document.querySelector('.cm-content')).paddingTop)) > 100,
+    'Focus mode pads the content to make room for centring');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(150);
   assert.equal(await page.evaluate(() => document.body.classList.contains('focus-mode')), false, 'Esc leaves focus mode');
   assert.equal(await page.locator('#toolbar').isVisible(), true);
   assert.equal(await page.locator('#btnFocusMode').getAttribute('aria-pressed'), 'false');
-  // The type menu: compact / comfortable, then the three sizes (or follow app).
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.cm-content')).paddingTop), '24px',
+    'Leaving focus mode restores the ordinary 24px padding');
+  // The type menu: compact / comfortable, then the three sizes. No "match app"
+  // option — the app has no font-size setting to match.
   await page.locator('#btnType').click();
   await page.locator('#typeMenu').waitFor();
   assert.deepEqual(await page.locator('#typeMenu .status-item').allTextContents(),
-    ['Compact', 'Comfortable', 'Match app', 'Small', 'Medium', 'Large']);
-  assert.equal(await page.locator('#typeMenu .status-item').nth(2).getAttribute('aria-checked'), 'true',
-    'Follow-the-app is the default, like the notepad always did');
-  await page.locator('#typeMenu .status-item').nth(5).click();
+    ['Compact', 'Comfortable', 'Small', 'Medium', 'Large']);
+  assert.equal(await page.locator('#typeMenu .status-item').nth(3).getAttribute('aria-checked'), 'true',
+    'Medium (16px) is the default');
+  await page.locator('#typeMenu .status-item').nth(4).click();
   await page.waitForTimeout(120);
   assert.equal(await page.evaluate(() => document.querySelector('#editor > .cm-editor').style.fontSize), '18px', 'Large is 18px');
   assert.equal(await page.evaluate(() => localStorage.getItem('notepad.fontSize')), '18');
@@ -775,9 +794,9 @@ const firstCheckbox = boxes.first();
     '2', 'Comfortable opens the line spacing to 2.0');
   assert.equal(await page.evaluate(() => localStorage.getItem('notepad.comfort')), '1');
   await page.locator('#btnType').click();
-  await page.locator('#typeMenu .status-item').nth(2).click();
+  await page.locator('#typeMenu .status-item').nth(0).click();
   await page.waitForTimeout(120);
-  assert.equal(await page.evaluate(() => localStorage.getItem('notepad.fontSize')), null, 'Match app clears the pinned size');
+  assert.equal(await page.evaluate(() => localStorage.getItem('notepad.comfort')), null, 'Compact clears the flag');
   console.log('Notepad Chromium smoke passed: table, scoped quotes, creator groups, clipboard image, equal insets, editable tasks, find/replace, docked list and the status bar.');
 } finally {
   await browser?.close();
