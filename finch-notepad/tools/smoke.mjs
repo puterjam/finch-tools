@@ -294,7 +294,33 @@ try {
   assert.equal(await readFile(join(legacyHome, 'Documents', 'Finch Notepad', '旧记事.md'), 'utf8'),
     '# 旧记事\n\n老内容\n', 'Old uuid files are moved out under their title');
   await assert.rejects(readdir(join(legacyStorage, 'notes')), 'The legacy folder is cleaned up');
-  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry, titled files, folder sync, reveal, legacy migration.');
+
+  // ---- Fresh install whose private storage folder was never created ---------
+  // A new host hands over storagePath before anything exists there. The first
+  // open used to write the note file, then die ENOENT on notes.json.<uuid>.tmp
+  // — the editor showed "retry" and an empty list.
+  const freshHome = await mkdtemp(join(tmpdir(), 'finch-notepad-fresh-'));
+  const freshStorage = join(freshHome, 'extension-data', 'finch-notepad');
+  process.env.HOME = freshHome;
+  process.env.USERPROFILE = freshHome;
+  activate({
+    storagePath: freshStorage, subscriptions: [], i18n: { t: () => '' }, logger: { warn() {}, info() {} },
+    app: { getInfo: async () => ({ assistantName: 'Paia' }) },
+    ui: { onDidOpenPanel(fn) { openPanel = fn; return disposable(); },
+      async createPanel() { return { id: 'fresh-panel' }; } },
+    tools: { register() { return disposable(); } },
+    settingsMenu: { register() { return disposable(); } },
+    composerActions: { register() { return disposable(); } },
+  });
+  const brandNew = panel('brand-new');
+  await brandNew.send('ready');
+  assert.equal(brandNew.last('error'), undefined, 'No retry screen on a fresh install');
+  assert.equal(brandNew.last('note').note.markdown, '# Untitled note\n\n');
+  const freshIndex = JSON.parse(await readFile(join(freshStorage, 'notes.json'), 'utf8'));
+  assert.equal(freshIndex.notes.length, 1, 'The index lands in a storage folder created on demand');
+  assert.equal(await readFile(join(freshHome, 'Documents', 'Finch Notepad', 'Untitled note.md'), 'utf8'),
+    '# Untitled note\n\n');
+  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry, titled files, folder sync, reveal, legacy migration, fresh install.');
 } finally {
   // The debounced save queue can still be flushing when the test ends; a
   // retrying rm avoids a flaky ENOTEMPTY without hiding real failures.

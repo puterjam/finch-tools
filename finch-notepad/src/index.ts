@@ -110,6 +110,12 @@ function openFolder(dir: string): Promise<void> {
 }
 
 async function atomicWrite(target: string, content: string | Buffer): Promise<void> {
+  // A fresh install (or a dev build that hands over a storage path before
+  // creating it) has no private-storage directory yet; the very first write
+  // — notes.json — would die with ENOENT after the note file already landed,
+  // leaving the editor stuck on "retry". mkdir is recursive and a no-op once
+  // the folder exists.
+  await mkdir(path.dirname(target), { recursive: true });
   const temp = `${target}.${randomUUID()}.tmp`;
   try {
     await writeFile(temp, content, { mode: 0o600 });
@@ -121,6 +127,9 @@ async function atomicWrite(target: string, content: string | Buffer): Promise<vo
 }
 
 export function activate(ctx: finch.MiniToolContext): void {
+  // Best effort only, so even the first lifecycle log has somewhere to land;
+  // real writes rely on atomicWrite creating its own parent.
+  void mkdir(ctx.storagePath, { recursive: true }).catch(() => {});
   // Notes live where a person can actually find them: a plain folder of
   // `<标题>.md` files in Documents. The index (ids, creator, favorites) stays
   // in the app's private storage, so nothing about the folder has to be
