@@ -1,5 +1,6 @@
 import type * as finch from 'finch';
 import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -48,7 +49,11 @@ function titleOf(markdown: string): string {
 // Notes are plain Markdown files named after their title, so the folder can be
 // browsed (and edited) in Finder like any other notes app. The name is derived,
 // never trusted: strip what Windows rejects, collapse whitespace, keep CJK.
-function fileNameFor(title: string, fallback: string): string {
+// Windows device names (`CON`, `NUL`, `COM1`…) are reserved in every folder and
+// fail to create even with an extension attached, so those pick up a trailing
+// dash instead of making the save fail.
+const WINDOWS_RESERVED = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+export function fileNameFor(title: string, fallback: string): string {
   const cleaned = title
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/[\\/:*?"<>|]/g, ' ')
@@ -57,7 +62,49 @@ function fileNameFor(title: string, fallback: string): string {
     .replace(/[.\s]+$/, '')
     .slice(0, 60)
     .replace(/[.\s]+$/, '');
-  return `${cleaned || fallback}.md`;
+  const base = WINDOWS_RESERVED.test(cleaned) ? `${cleaned}-` : cleaned;
+  return `${base || fallback}.md`;
+}
+
+/** Linux keeps Documents wherever XDG says (`~/文档` in a localized setup). */
+export function xdgDocumentsDir(userDirsText: string, home: string): string | undefined {
+  const match = userDirsText.match(/^\s*XDG_DOCUMENTS_DIR\s*=\s*(?:"([^"]+)"|'([^']+)'|(\S+))\s*$/m);
+  const raw = match?.[1] ?? match?.[2] ?? match?.[3];
+  if (!raw) return undefined;
+  const expanded = raw.replace(/^\$HOME(?=$|\/)/, home);
+  return path.isAbsolute(expanded) ? expanded : undefined;
+}
+function readXdgDocuments(home: string): string | undefined {
+  try {
+    const base = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+    return xdgDocumentsDir(readFileSync(path.join(base, 'user-dirs.dirs'), 'utf8'), home);
+  } catch { return undefined; }
+}
+
+/** The folder Documents actually lives in, per platform. Windows can have it
+    redirected into OneDrive (Known Folder Move) — writing to the old
+    `%USERPROFILE%\Documents` would succeed silently and be invisible in
+    Explorer, so prefer the redirected folder when it is really there. */
+export function documentsDirFor(
+  platform: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  xdgDocuments?: string,
+  dirExists: (dir: string) => boolean = (dir) => existsSync(dir),
+): string {
+  if (platform === 'win32') {
+    // Join with win32 rules so the choice is testable off-Windows too; in
+    // production `platform` is `process.platform`, where they coincide.
+    const winJoin = (...parts: string[]) => path.win32.join(...parts);
+    for (const root of [env.OneDrive, env.OneDriveConsumer]) {
+      if (!root) continue;
+      const dir = winJoin(root, 'Documents');
+      if (dirExists(dir)) return dir;
+    }
+    return winJoin(home, 'Documents');
+  }
+  if (platform === 'linux' && xdgDocuments) return xdgDocuments;
+  return path.join(home, 'Documents');
 }
 
 /** `周会.md`, then `周会-2.md`, … — never two notes on one file. */
@@ -134,7 +181,9 @@ export function activate(ctx: finch.MiniToolContext): void {
   // `<标题>.md` files in Documents. The index (ids, creator, favorites) stays
   // in the app's private storage, so nothing about the folder has to be
   // understood by other apps.
-  const notesRoot = path.join(homedir(), 'Documents', 'Finch Notepad');
+  const home = homedir();
+  const documents = documentsDirFor(process.platform, home, process.env, process.platform === 'linux' ? readXdgDocuments(home) : undefined);
+  const notesRoot = path.join(documents, 'Finch Notepad');
   const legacyDir = path.join(ctx.storagePath, 'notes');
   const assetsDir = path.join(ctx.storagePath, 'assets');
   const indexPath = path.join(ctx.storagePath, 'notes.json');

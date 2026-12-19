@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { activate, openFolderCommand, revealCommand } from '../dist/index.js';
+import { activate, documentsDirFor, fileNameFor, openFolderCommand, revealCommand, xdgDocumentsDir } from '../dist/index.js';
 
 // Notes live in `~/Documents/Finch Notepad` on purpose, so the test moves HOME
 // instead of pointing production code at a special test path.
@@ -320,7 +320,31 @@ try {
   assert.equal(freshIndex.notes.length, 1, 'The index lands in a storage folder created on demand');
   assert.equal(await readFile(join(freshHome, 'Documents', 'Finch Notepad', 'Untitled note.md'), 'utf8'),
     '# Untitled note\n\n');
-  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry, titled files, folder sync, reveal, legacy migration, fresh install.');
+
+  // ---- Platform folder and file-name rules -------------------------------------
+  // Windows device names are reserved everywhere; a note saved to CON.md used
+  // to fail on Windows only.
+  assert.equal(fileNameFor('CON', 'Untitled note'), 'CON-.md');
+  assert.equal(fileNameFor('lpt1', 'x'), 'lpt1-.md');
+  assert.equal(fileNameFor('conference notes', 'x'), 'conference notes.md', 'Only exact device names are reserved');
+  assert.equal(fileNameFor('a/b:c*d?e"f<g>h|i', 'x'), 'a b c d e f g h i.md', 'Windows-illegal characters become spaces');
+  assert.equal(fileNameFor('...', 'Untitled note'), 'Untitled note.md', 'Only dots falls back');
+  assert.equal(fileNameFor('  trailing dots...  ', 'x'), 'trailing dots.md', 'Windows refuses trailing dots and spaces');
+  // Documents lives where the platform says: XDG on Linux (localized names),
+  // OneDrive-redirected on Windows when that folder actually exists.
+  assert.equal(xdgDocumentsDir('XDG_DOCUMENTS_DIR="$HOME/文档"\nXDG_DOWNLOAD_DIR="$HOME/下载"\n', '/home/paia'), '/home/paia/文档');
+  assert.equal(xdgDocumentsDir('XDG_DOCUMENTS_DIR="/srv/docs"\n', '/home/paia'), '/srv/docs');
+  assert.equal(xdgDocumentsDir('XDG_DOWNLOAD_DIR="$HOME/dl"\n', '/home/paia'), undefined, 'No Documents entry: fall back');
+  assert.equal(documentsDirFor('linux', '/home/paia', {}, '/home/paia/文档'), '/home/paia/文档');
+  assert.equal(documentsDirFor('linux', '/home/paia', {}), '/home/paia/Documents');
+  assert.equal(documentsDirFor('darwin', '/Users/paia', { OneDrive: '/Users/paia/OneDrive' }), '/Users/paia/Documents');
+  assert.equal(documentsDirFor('win32', 'C:\\Users\\paia', { OneDrive: 'D:\\OneDrive' }, undefined, (dir) => dir === 'D:\\OneDrive\\Documents'),
+    'D:\\OneDrive\\Documents', 'A redirected Documents folder wins');
+  assert.equal(documentsDirFor('win32', 'C:\\Users\\paia', { OneDrive: 'D:\\OneDrive' }, undefined, () => false),
+    'C:\\Users\\paia\\Documents', 'An absent OneDrive folder is ignored');
+  assert.equal(documentsDirFor('win32', 'C:\\Users\\paia', { OneDriveConsumer: 'D:\\OneDriveConsumer' }, undefined, (dir) => dir.endsWith('Documents')),
+    'D:\\OneDriveConsumer\\Documents', 'OneDriveConsumer is checked too');
+  console.log('Notepad smoke passed: autosave/switch/close, global restore, AI provenance, image persistence, composer entry, titled files, folder sync, reveal, legacy migration, fresh install, platform rules.');
 } finally {
   // The debounced save queue can still be flushing when the test ends; a
   // retrying rm avoids a flaky ENOTEMPTY without hiding real failures.
