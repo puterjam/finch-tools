@@ -1025,12 +1025,36 @@ const finchTheme = EditorView.theme({
     borderBottomLeftRadius: '5px',
     opacity: '0.45',
   },
-  '.cm-activeLine': {
+  // The highlight is not a box painted on the text column: the column is a
+  // fixed measure centred in a possibly very wide pane, and two shadow copies
+  // at ±25vw stop reaching the edges once the pane is wider than ~2.5
+  // measures. Draw it from the active line's own stacking context instead, out
+  // to the full viewport (the scroller clips it to the editor). Cell editors
+  // inside tables keep the plain column-width rule — the :not() guard.
+  '.cm-line.cm-activeLine:not(.tbl-table-widget .cm-line)': {
+    // .cm-line is already position:relative; z-index 0 makes it a stacking
+    // context so the ::before below sits behind the text without falling
+    // behind the editor's own background.
+    zIndex: '0',
+    backgroundColor: 'transparent',
+    boxShadow: 'none',
+  },
+  '.cm-line.cm-activeLine:not(.tbl-table-widget .cm-line)::before': {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '50%',
+    width: '100vw',
+    transform: 'translateX(-50%)',
     backgroundColor: 'color-mix(in srgb, var(--text) 4%, transparent)',
-    boxShadow: [
-      '-25vw 0 color-mix(in srgb, var(--text) 4%, transparent)',
-      '25vw 0 color-mix(in srgb, var(--text) 4%, transparent)',
-    ].join(', '),
+    pointerEvents: 'none',
+    zIndex: '-1',
+  },
+  // An active cell's own editor is a table widget: it is far narrower than a
+  // viewport, so its highlight stays the box on its lines.
+  '.tbl-table-widget .cm-line.cm-activeLine': {
+    backgroundColor: 'color-mix(in srgb, var(--text) 4%, transparent)',
   },
   '.cm-activeLineGutter': {
     color: 'var(--text) !important',

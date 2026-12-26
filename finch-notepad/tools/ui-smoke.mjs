@@ -570,6 +570,25 @@ assert.equal(await wrapper.getAttribute('aria-selected'), 'true');
       assert.ok(Math.abs(box.left - box.right) < 1, `Uneven margins at ${width}px: ${box.left} / ${box.right}`);
     }
   }
+  // Wide pane: the active-line highlight spans the whole editor, not just the
+  // centred column. The old ±25vw box-shadow copies stopped short once the
+  // pane was wider than ~2.5 measures, leaving a gap at both edges.
+  await page.setViewportSize({ width: 1400, height: 600 });
+  await page.locator('.cm-content').click({ position: { x: 20, y: 10 } });
+  await page.waitForTimeout(150);
+  const activeBand = await page.evaluate(() => {
+    const line = document.querySelector('.cm-line.cm-activeLine');
+    if (!line) return null;
+    const before = getComputedStyle(line, '::before');
+    const scroller = document.querySelector('.cm-scroller').getBoundingClientRect();
+    return { content: before.content, width: parseFloat(before.width), position: before.position,
+      shadow: getComputedStyle(line).boxShadow, scrollerWidth: scroller.width };
+  });
+  assert.ok(activeBand && activeBand.content !== 'none', 'The active line paints a highlight');
+  assert.equal(activeBand.position, 'absolute');
+  assert.ok(activeBand.width >= activeBand.scrollerWidth,
+    `The highlight (${activeBand.width}px) covers the whole ${activeBand.scrollerWidth}px editor`);
+  assert.equal(activeBand.shadow, 'none', 'The ±25vw shadow-copy hack is gone');
   const boxes = page.getByRole('checkbox', { name: 'Toggle task completion' });
   await boxes.nth(2).waitFor();
   assert.equal(await boxes.count(), 6, 'Fenced code must stay literal');
