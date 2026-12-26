@@ -11,7 +11,7 @@ import { mermaid } from 'codemirror-lang-mermaid';
 import { infographicLanguageSupport } from './infographic';
 import { hasTaskCheckboxAt, isBareTaskLine, markdownTaskList, taskCopy } from './task-list';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
-import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, defaultHighlightStyle, foldGutter, indentOnInput, bracketMatching, foldKeymap } from '@codemirror/language';
+import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting, syntaxTree, defaultHighlightStyle, foldGutter, indentOnInput, indentUnit, bracketMatching, foldKeymap } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import {
   insertEmptyMarkdownTable,
@@ -157,6 +157,9 @@ const markdownEditorSetup = [
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),
   indentOnInput(),
+  // Tab indents four spaces (CodeMirror's default is two): nested lists and
+  // lines inside a code fence line up with what other editors produce.
+  indentUnit.of('    '),
   syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
   bracketMatching(),
   closeBrackets(),

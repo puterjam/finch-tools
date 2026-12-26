@@ -677,6 +677,14 @@ const firstCheckbox = boxes.first();
   assert.equal(await lastSave(), '1. [x] Ordered task\n- [ ] Typed task');
   await page.getByText('Typed task', { exact: true }).waitFor();
   assert.equal(await boxes.count(), 2);
+  // Tab indents by one unit, and the unit is four spaces (CodeMirror's
+  // default is two, which is not a real Markdown nesting level).
+  await page.evaluate(() => window.showMarkdown('alpha'));
+  await page.getByText('alpha', { exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(250);
+  assert.equal(await lastSave(), '    alpha', 'Tab indents by four spaces');
   // A list item swallows the following lines as lazy continuation; a
   // completed task must still strike only its own line, not its neighbours.
   await page.evaluate(() => window.showMarkdown('- [x] One\n[ ] Two\nThree'));
