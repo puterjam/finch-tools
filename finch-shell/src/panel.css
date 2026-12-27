@@ -1,13 +1,13 @@
 @font-face {
   font-family: "Finch Iosevka Term";
-  src: url("./fonts/iosevka-term-400.woff2") format("woff2");
+  src: local("Iosevka-Term"), local("Iosevka Term Regular"), url("./fonts/iosevka-term-400.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Finch Iosevka Term";
-  src: url("./fonts/iosevka-term-700.woff2") format("woff2");
+  src: local("Iosevka-Term-Bold"), local("Iosevka Term Bold"), url("./fonts/iosevka-term-700.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;

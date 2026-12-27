@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type * as finch from 'finch';
 import type { IPty } from '@homebridge/node-pty-prebuilt-multiarch';
@@ -41,6 +42,7 @@ interface PanelMessage {
   cols?: unknown;
   rows?: unknown;
   url?: unknown;
+  path?: unknown;
   theme?: unknown;
   font?: unknown;
   requestId?: unknown;
@@ -296,7 +298,7 @@ function saveDroppedFiles(ctx: finch.MiniToolContext, rawFiles: unknown): string
   return saved;
 }
 
-function readProcessCwd(pid: number): string | undefined {
+function processCwd(pid: number): string | undefined {
   if (!pid || pid <= 0) return undefined;
   try {
     if (process.platform === 'linux') {
@@ -315,7 +317,33 @@ function readProcessCwd(pid: number): string | undefined {
       }
     }
   } catch {
-    // The shell process may have exited between the tick and the probe.
+    // The process may have exited between the tick and the probe.
+  }
+  return undefined;
+}
+
+function childProcessIds(pid: number): number[] {
+  try {
+    const result = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8', timeout: 1500 });
+    if (result.status !== 0 || !result.stdout) return [];
+    return result.stdout.split(/\s+/).map(Number).filter((value) => Number.isInteger(value) && value > 0);
+  } catch {
+    return [];
+  }
+}
+
+// On macOS the PTY child is /usr/bin/login, which exposes no working directory
+// and forks the actual shell as its child, so walk down the process tree to find
+// the process that has one. Without this the panel never learns about `cd` and
+// relative paths in output cannot be resolved.
+function readProcessCwd(pid: number, depth = 0): string | undefined {
+  if (!pid || pid <= 0) return undefined;
+  const direct = processCwd(pid);
+  if (direct) return direct;
+  if (depth >= 3) return undefined;
+  for (const child of childProcessIds(pid)) {
+    const cwd = readProcessCwd(child, depth + 1);
+    if (cwd) return cwd;
   }
   return undefined;
 }
@@ -324,6 +352,44 @@ function readPayload(panel: finch.AppPanel): Record<string, unknown> | undefined
   const payload = panel.payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
   return payload as Record<string, unknown>;
+}
+
+function expandHome(raw: string): string {
+  if (raw === '~') return homedir();
+  if (raw.startsWith('~/') || raw.startsWith('~\\')) return path.join(homedir(), raw.slice(2));
+  return raw;
+}
+
+// Terminal paths often carry editor-style ":line:column" suffixes and "~"
+// prefixes; resolve against the candidate working directories and return the
+// first path that exists on disk, so a click on output never opens an arbitrary
+// string.
+function resolveLocalPath(raw: string, cwds: readonly string[]): string | undefined {
+  const expanded = expandHome(raw);
+  const candidates = [expanded];
+  const withoutPosition = expanded.replace(/:\d+(?::\d+)?$/, '');
+  if (withoutPosition !== expanded && withoutPosition) candidates.push(withoutPosition);
+  for (const candidate of candidates) {
+    if (path.isAbsolute(candidate)) {
+      const resolved = path.normalize(candidate);
+      if (existsSync(resolved)) return resolved;
+      continue;
+    }
+    for (const cwd of cwds) {
+      const resolved = path.resolve(cwd, candidate);
+      if (existsSync(resolved)) return resolved;
+    }
+  }
+  return undefined;
+}
+
+function notifyUi(ctx: finch.MiniToolContext, message: string, type: 'info' | 'warning' | 'error' = 'warning'): void {
+  try {
+    if (typeof ctx.ui.notify === 'function') ctx.ui.notify(message, type);
+    else ctx.logger.warn(message);
+  } catch {
+    ctx.logger.warn(message);
+  }
 }
 
 function resolveCwd(message: PanelMessage, panel: finch.AppPanel): string {
@@ -515,6 +581,40 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
         await ctx.browser.open(parsed.toString());
       } catch (error) {
         ctx.logger.error(`Could not open ${parsed.hostname}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return;
+    }
+    case 'openPath': {
+      const raw = typeof message.path === 'string' ? message.path.trim() : '';
+      if (!raw || raw.length > 4096 || CONTROL_CHARACTERS.test(raw)) return;
+      const isZh = usesChinese(ctx);
+      // Resolve relative paths against the shell's freshest cwd: probe the
+      // process tree now (the 1s poll can lag right after `cd`) and fall back to
+      // the cwd the panel last reported.
+      const liveCwd = session.backend ? readProcessCwd(session.backend.pid) : undefined;
+      if (liveCwd && liveCwd !== session.cwd) {
+        session.cwd = liveCwd;
+        void safePost(panel, { type: 'terminalCwd', cwd: liveCwd });
+      }
+      const reportedCwd = typeof message.cwd === 'string' && path.isAbsolute(message.cwd) ? message.cwd : undefined;
+      const cwds = [...new Set([session.cwd, reportedCwd].filter((value): value is string => Boolean(value)))];
+      const resolved = resolveLocalPath(raw, cwds);
+      if (!resolved) {
+        notifyUi(ctx, isZh ? `找不到路径：${raw}` : `Path not found: ${raw}`);
+        return;
+      }
+      if (typeof ctx.ui.openFilePreview !== 'function') {
+        notifyUi(ctx, isZh ? '当前 Finch 版本不支持打开文件预览' : 'This Finch version cannot open file previews');
+        return;
+      }
+      // Terminal output is untrusted text, so only ever hand paths that exist
+      // on disk to Finch's own preview pipeline.
+      try {
+        await ctx.ui.openFilePreview(resolved);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        ctx.logger.error(`Could not open ${resolved}: ${detail}`);
+        notifyUi(ctx, isZh ? `无法打开 ${resolved}` : `Could not open ${resolved}`);
       }
       return;
     }

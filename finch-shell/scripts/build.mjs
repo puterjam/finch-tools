@@ -41,6 +41,16 @@ await build({
         if (!source.includes(check)) throw new Error('Review selection overlay for this xterm version');
         return { contents: source.replace(check, 'const isInSelection = false;'), loader: 'ts' };
       });
+      // xterm outlines glyphs in the background color just above the underline to
+      // separate them from it. '/' and descenders cross that band, so the halo
+      // cuts visible gaps into the underline. System terminals keep the line
+      // solid, so skip the halo pass (addon lib is minified: `se` is customGlyph).
+      builder.onLoad({ filter: /addon-webgl\.mjs$/ }, async ({ path }) => {
+        const source = await readFile(path, 'utf8');
+        const check = '!se&&this._config.fontSize>=12&&!this._config.allowTransparency';
+        if (!source.includes(check)) throw new Error('Review underline halo patch for this xterm version');
+        return { contents: source.replace(check, '!1&&this._config.fontSize>=12&&!this._config.allowTransparency'), loader: 'js' };
+      });
     },
   }],
   bundle: true,

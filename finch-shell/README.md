@@ -10,7 +10,7 @@ Use the font and theme menus on the right side of the toolbar to change the term
 
 Select text with the mouse, then copy with `Ctrl+Shift+C` and paste with `Ctrl+Shift+V` (`Cmd+C` and `Cmd+V` on macOS). Plain `Ctrl+C` still sends an interrupt to the running program, as in any terminal.
 
-Hold `Ctrl` (`Cmd` on macOS) to turn URLs in the output into underlined links, and click one to open it in Finch's browser panel. Without the modifier held, the text behaves like ordinary output, so selecting and copying is unaffected.
+Hold `Ctrl` (`Cmd` on macOS) to turn URLs, and local file paths in the output, into underlined links. Clicking a URL opens it in Finch's browser panel; clicking a file path opens the file in Finch's file preview (relative paths resolve against the shell's current directory, and `:line` / `:column` suffixes are ignored). Without the modifier held, the text behaves like ordinary output, so selecting and copying is unaffected.
 
 When Finch opens a terminal for you, it can also type a command at the prompt. The command is left there unexecuted so you can read and edit it before pressing Enter; Finch only runs it immediately when you ask it to.
 
@@ -32,7 +32,7 @@ The package includes native runtimes for macOS (Apple Silicon and Intel), Window
 
 用鼠标选中文本后，可用 `Ctrl+Shift+C` 复制、`Ctrl+Shift+V` 粘贴（macOS 为 `Cmd+C` 与 `Cmd+V`）。单独的 `Ctrl+C` 仍然向正在运行的程序发送中断信号，与常规终端一致。
 
-按住 `Ctrl`（macOS 为 `Cmd`），输出中的网址会变成带下划线的链接，点击即在 Finch 的浏览器面板中打开。不按修饰键时它与普通文本无异，不影响选中和复制。
+按住 `Ctrl`（macOS 为 `Cmd`），输出中的网址和本地文件路径会变成带下划线的链接。点击网址在 Finch 的浏览器面板中打开；点击文件路径在 Finch 的文件预览中打开（相对路径按 shell 当前目录解析，`:行号` / `:列号` 后缀会被忽略）。不按修饰键时它与普通文本无异，不影响选中和复制。
 
 Finch 为你打开终端时，还可以把一条命令直接敲在提示符上。命令默认不会执行，你可以先看清楚、改一改再回车；只有你明确要求时，Finch 才会直接运行它。
 

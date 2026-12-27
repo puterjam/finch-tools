@@ -4,6 +4,8 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import './panel.css';
+import { findLinks, type LinkTarget } from './links';
+import { UnderlineNormalizer } from './sgr';
 import {
   DEFAULT_APPEARANCE,
   fontOption,
@@ -88,8 +90,8 @@ async function applyFont(fontId: FontId): Promise<void> {
   terminal.options.fontFamily = option.cssFamily;
   terminal.options.fontSize = size;
   terminal.options.lineHeight = option.lineHeight;
-  terminal.options.fontWeight = '400';
-  terminal.options.fontWeightBold = '700';
+  // WebGL may have cached fallback glyphs before the web fonts loaded.
+  webglAddon?.clearTextureAtlas();
   terminal.refresh(0, Math.max(0, terminal.rows - 1));
   fitAndNotify();
 }
@@ -253,6 +255,7 @@ const terminal = new Terminal({
   fontSize: isMacPlatform ? initialFont.fontSizeMac : initialFont.fontSizeOther,
   fontWeight: '400',
   fontWeightBold: '700',
+  drawBoldTextInBrightColors: false,
   lineHeight: initialFont.lineHeight,
   overviewRuler: { width: 6 },
   scrollback: 10_000,
@@ -262,6 +265,20 @@ const fitAddon = new FitAddon();
 let scrollbarHideTimer = 0;
 terminal.loadAddon(fitAddon);
 terminal.open(terminalRoot);
+
+// Some TUIs (Claude Code, for one) emit styled SGR underlines that xterm.js
+// renders as dotted/dashed lines while system terminals draw them solid. Route
+// PTY output through the normalizer so both look the same.
+let normalizerFlushTimer = 0;
+const outputNormalizer = new UnderlineNormalizer((text) => {
+  window.clearTimeout(normalizerFlushTimer);
+  normalizerFlushTimer = window.setTimeout(() => outputNormalizer.drain(), 60);
+  terminal.write(text);
+});
+function writeOutput(data: string, callback?: () => void): void {
+  outputNormalizer.push(data);
+  if (callback) terminal.write('', callback);
+}
 
 let webglAddon: WebglAddon | undefined;
 let webglActive = false;
@@ -485,15 +502,12 @@ terminal.attachCustomKeyEventHandler((event) => {
   return false;
 });
 
-// ── Ctrl/Cmd-click to open a URL ────────────────────────────────────────────
-// Underlining every URL all the time would fight with the terminal's own
+// ── Ctrl/Cmd-click to open a URL or a local path ────────────────────────────
+// Underlining every link all the time would fight with the terminal's own
 // colouring, so links stay invisible until the modifier is down, exactly like
 // an editor. xterm tracks reassignment of `decorations`, so a hovered link
 // restyles the moment the key state changes.
 const isMac = /mac|iphone|ipad/i.test(navigator.userAgent);
-const URL_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"'`\u0000-\u001f]{2,}/g;
-const TRAILING_PUNCTUATION = /[.,;:!?'"]+$/;
-const BRACKET_PAIRS: ReadonlyArray<readonly [string, string]> = [['(', ')'], ['[', ']'], ['{', '}']];
 
 let modifierHeld = false;
 const liveLinks = new Set<ILink>();
@@ -506,29 +520,6 @@ function setModifier(held: boolean): void {
   if (held === modifierHeld) return;
   modifierHeld = held;
   for (const link of liveLinks) link.decorations = { pointerCursor: held, underline: held };
-}
-
-function occurrences(text: string, character: string): number {
-  let count = 0;
-  for (const char of text) if (char === character) count += 1;
-  return count;
-}
-
-// Shells and log lines love to wrap or follow a URL with punctuation, and that
-// trailing noise is almost never part of the address.
-function tidyUrl(raw: string): string {
-  let url = raw.replace(TRAILING_PUNCTUATION, '');
-  let trimming = true;
-  while (trimming) {
-    trimming = false;
-    for (const [open, close] of BRACKET_PAIRS) {
-      if (url.endsWith(close) && occurrences(url, open) < occurrences(url, close)) {
-        url = url.slice(0, -1).replace(TRAILING_PUNCTUATION, '');
-        trimming = true;
-      }
-    }
-  }
-  return url;
 }
 
 interface CellRef {
@@ -565,14 +556,15 @@ function collectWrappedBlock(lineIndex: number): { text: string; cells: CellRef[
   return { text, cells };
 }
 
-function createLink(range: IBufferRange, url: string): ILink {
+function createLink(range: IBufferRange, target: LinkTarget): ILink {
   const link: ILink = {
     range,
-    text: url,
+    text: target.value,
     decorations: { pointerCursor: modifierHeld, underline: modifierHeld },
     activate(event, text) {
       if (!hasModifier(event)) return;
-      post({ type: 'openUrl', url: /^www\./i.test(text) ? `https://${text}` : text });
+      if (target.kind === 'url') post({ type: 'openUrl', url: text });
+      else post({ type: 'openPath', path: text, cwd });
     },
     dispose() {
       liveLinks.delete(link);
@@ -590,17 +582,14 @@ terminal.registerLinkProvider({
       return;
     }
     const links: ILink[] = [];
-    for (const match of block.text.matchAll(URL_PATTERN)) {
-      if (typeof match.index !== 'number') continue;
-      const url = tidyUrl(match[0]);
-      if (url.length < 5) continue;
-      const first = block.cells[match.index];
-      const last = block.cells[match.index + url.length - 1];
+    for (const match of findLinks(block.text)) {
+      const first = block.cells[match.start];
+      const last = block.cells[match.end - 1];
       if (!first || !last) continue;
       links.push(createLink({
         start: { x: first.x + 1, y: first.y + 1 },
         end: { x: last.x + 1, y: last.y + 1 },
-      }, url));
+      }, match.target));
     }
     callback(links.length ? links : undefined);
   },
@@ -662,7 +651,7 @@ bridge?.onMessage((raw) => {
     cwd = String(message.cwd ?? cwd);
     clearCommandTitle();
     if (typeof message.data === 'string' && message.data) {
-      terminal.write(message.data, message.running === false ? clearCommandTitle : undefined);
+      writeOutput(message.data, message.running === false ? clearCommandTitle : undefined);
     }
     const appearance = asAppearance(message.appearance);
     if (appearance) applyAppearance(appearance.theme, appearance.font, true);
@@ -688,7 +677,7 @@ bridge?.onMessage((raw) => {
     return;
   }
   if (message.type === 'terminalData' && typeof message.data === 'string') {
-    terminal.write(message.data);
+    writeOutput(message.data);
     return;
   }
   if (message.type === 'droppedFiles') {

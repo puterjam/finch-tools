@@ -1,6 +1,6 @@
 {
   "name": "finch-shell",
-  "version": "0.2.3",
+  "version": "0.2.7",
   "description": "An interactive terminal panel for Finch powered by xterm.js and a native PTY.",
   "author": {
     "name": "PuterJam",
@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run typecheck && npm run build && npx @finchtoys/minitools doctor ."
   },

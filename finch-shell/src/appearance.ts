@@ -244,7 +244,9 @@ export const FONT_OPTIONS: readonly FontOption[] = [
     cssFamily: '"Finch Iosevka Term", "Iosevka Term", "PingFang SC", "Microsoft YaHei", monospace',
     fontSizeMac: 13,
     fontSizeOther: 13,
-    lineHeight: 1,
+    // Ghostty rounds Iosevka's 16.25px line box to 16.5px at 2x (33 device px);
+    // xterm measures a 32px device char box, so 33 / 32 matches the baseline grid.
+    lineHeight: 1.03125,
   },
   {
     id: 'jetbrains-mono',
