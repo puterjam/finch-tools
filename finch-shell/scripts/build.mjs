@@ -24,17 +24,38 @@ await build({
   external: ['./node-pty/lib/index.js', './node-pty-linux/lib/index.js'],
 });
 
+// xterm 6 flattens selected cells to one opaque background, discarding
+// half-block artwork. Keep its selection rectangles, but paint rows normally.
+const xtermSrc = path.join(root, 'node_modules/@xterm/xterm/src');
 await build({
   entryPoints: [path.join(root, 'src/panel.ts')],
+  nodePaths: [xtermSrc],
+  tsconfigRaw: { compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } },
+  plugins: [{
+    name: 'xterm-selection-overlay',
+    setup(builder) {
+      builder.onResolve({ filter: /^@xterm\/xterm$/ }, () => ({ path: path.join(xtermSrc, 'browser/public/Terminal.ts') }));
+      builder.onLoad({ filter: /DomRendererRowFactory\.ts$/ }, async ({ path }) => {
+        const source = await readFile(path, 'utf8');
+        const check = 'const isInSelection = this._isCellInSelection(x, row);';
+        if (!source.includes(check)) throw new Error('Review selection overlay for this xterm version');
+        return { contents: source.replace(check, 'const isInSelection = false;'), loader: 'ts' };
+      });
+    },
+  }],
   bundle: true,
   platform: 'browser',
   format: 'iife',
   target: 'chrome120',
   minify: true,
+  loader: { '.woff2': 'file' },
+  assetNames: 'fonts/[name]',
   outfile: path.join(dist, 'panel.js'),
 });
 
 await cp(path.join(root, 'src/panel.html'), path.join(dist, 'panel.html'));
+await mkdir(path.join(dist, 'fonts'), { recursive: true });
+await cp(path.join(root, 'src/fonts/OFL.txt'), path.join(dist, 'fonts/OFL.txt'));
 
 /** Copy one node-pty flavour's JS loader next to the host bundle. */
 async function stageRuntime(sourceRoot, dirName) {

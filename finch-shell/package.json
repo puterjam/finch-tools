@@ -1,6 +1,6 @@
 {
   "name": "finch-shell",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "description": "An interactive terminal panel for Finch powered by xterm.js and a native PTY.",
   "author": {
     "name": "PuterJam",
@@ -63,15 +63,87 @@
         },
         "toolbar": [
           {
-            "id": "new-session",
-            "icon": "ext:finch-shell-icons/restart",
-            "label": "Restart",
-            "tooltip": "Restart terminal session"
+            "id": "new-tab",
+            "icon": "ext:finch-shell-icons/plus",
+            "tooltip": "New terminal tab"
           },
           {
             "id": "clear",
             "icon": "ext:finch-shell-icons/trash",
             "tooltip": "Clear terminal"
+          },
+          {
+            "type": "spacer"
+          },
+          {
+            "type": "menu",
+            "id": "font-menu",
+            "icon": "ext:finch-shell-icons/type",
+            "tooltip": "Font",
+            "items": [
+              {
+                "id": "font:system",
+                "label": "System default"
+              },
+              {
+                "id": "font-separator",
+                "label": "",
+                "separator": true
+              },
+              {
+                "id": "font:iosevka-term",
+                "label": "Iosevka Term"
+              },
+              {
+                "id": "font:jetbrains-mono",
+                "label": "JetBrains Mono"
+              },
+              {
+                "id": "font:cascadia-code",
+                "label": "Cascadia Code"
+              }
+            ]
+          },
+          {
+            "type": "menu",
+            "id": "theme-menu",
+            "icon": "palette",
+            "tooltip": "Theme",
+            "items": [
+              {
+                "id": "theme:app",
+                "label": "Follow app"
+              },
+              {
+                "id": "theme-separator",
+                "label": "",
+                "separator": true
+              },
+              {
+                "id": "theme:cursor-dark",
+                "label": "Cursor Dark"
+              },
+              {
+                "id": "theme:cursor-light",
+                "label": "Cursor Light"
+              },
+              {
+                "id": "theme:one-dark",
+                "label": "One Dark"
+              },
+              {
+                "id": "theme:one-light",
+                "label": "One Light"
+              },
+              {
+                "id": "theme:catppuccin-mocha",
+                "label": "Catppuccin Mocha"
+              },
+              {
+                "id": "theme:catppuccin-latte",
+                "label": "Catppuccin Latte"
+              }
+            ]
           }
         ]
       }
@@ -88,6 +160,7 @@
     "@homebridge/node-pty-prebuilt-multiarch": "^0.14.1",
     "@types/node": "^26.1.0",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^6.0.0",
     "esbuild": "^0.28.1",
     "node-pty": "^1.1.0",

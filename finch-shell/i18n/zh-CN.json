@@ -4,8 +4,10 @@
   "appPanel": {
     "title": "终端",
     "toolbar": {
-      "new-session": { "label": "重新启动", "tooltip": "重新启动终端会话" },
-      "clear": { "label": "清空", "tooltip": "清空终端" }
+      "new-tab": { "tooltip": "新建标签页" },
+      "clear": { "tooltip": "清空" },
+      "font-menu": { "tooltip": "字体" },
+      "theme-menu": { "tooltip": "主题" }
     }
   }
 }

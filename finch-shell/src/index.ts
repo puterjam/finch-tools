@@ -1,9 +1,19 @@
 import { spawnSync } from 'node:child_process';
-import { readlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as finch from 'finch';
 import type { IPty } from '@homebridge/node-pty-prebuilt-multiarch';
+import {
+  DEFAULT_APPEARANCE,
+  FONT_OPTIONS,
+  THEME_OPTIONS,
+  fontLabel,
+  isFontId,
+  isThemeId,
+  themeLabel,
+  type AppearancePreferences,
+} from './appearance';
 
 interface NodePtyModule {
   spawn(file: string, args: string[] | string, options: {
@@ -31,6 +41,12 @@ interface PanelMessage {
   cols?: unknown;
   rows?: unknown;
   url?: unknown;
+  theme?: unknown;
+  font?: unknown;
+  requestId?: unknown;
+  files?: unknown;
+  paths?: unknown;
+  error?: unknown;
 }
 
 interface PendingInjection {
@@ -56,6 +72,8 @@ const require = createRequire(import.meta.url);
 let nodePtyModule: NodePtyModule | undefined;
 const sessions = new Map<string, TerminalSession>();
 const panels = new Map<string, finch.AppPanel>();
+const PREFERENCES_FILE = 'appearance.json';
+let appearancePrefs: AppearancePreferences = { ...DEFAULT_APPEARANCE };
 const MAX_TRANSCRIPT = 1_000_000;
 const CWD_POLL_INTERVAL = 1000;
 // Give the shell a moment to finish drawing its prompt before typing into it,
@@ -87,17 +105,32 @@ function defaultShell(): string {
   return process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
 }
 
+function shellLaunch(): { file: string; args: string[] } {
+  const shell = defaultShell();
+  if (process.platform === 'darwin' && existsSync('/usr/bin/login')) {
+    const user = process.env.USER || process.env.LOGNAME || '';
+    if (user) {
+      // macOS terminals go through login(1), which prints the Last login and
+      // new-mail banner. -f trusts the current user, -l keeps the workspace cwd,
+      // and -p keeps Finch's environment (TERM, COLORTERM, PATH, ...).
+      return { file: '/usr/bin/login', args: ['-flp', user, shell, '-l'] };
+    }
+  }
+  if (process.platform !== 'win32') return { file: shell, args: ['-l'] };
+  return { file: shell, args: [] };
+}
+
 class NodePtyBackend implements TerminalBackend {
   private readonly pty: IPty;
 
   constructor(cwd: string, cols: number, rows: number) {
-    const shell = defaultShell();
+    const launch = shellLaunch();
     const env = Object.fromEntries(
       Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
     );
     env.TERM = 'xterm-256color';
     env.COLORTERM = 'truecolor';
-    this.pty = loadNodePty().spawn(shell, [], {
+    this.pty = loadNodePty().spawn(launch.file, launch.args, {
       name: 'xterm-256color',
       cols,
       rows,
@@ -134,6 +167,133 @@ class NodePtyBackend implements TerminalBackend {
 function normalizeDimension(value: unknown, fallback: number, max: number): number {
   const number = Math.floor(Number(value));
   return Number.isFinite(number) ? Math.max(2, Math.min(max, number)) : fallback;
+}
+
+function loadAppearance(ctx: finch.MiniToolContext): AppearancePreferences {
+  try {
+    const stored = JSON.parse(readFileSync(path.join(ctx.storagePath, PREFERENCES_FILE), 'utf8')) as Record<string, unknown>;
+    return {
+      theme: isThemeId(stored.theme) ? stored.theme : DEFAULT_APPEARANCE.theme,
+      font: isFontId(stored.font) ? stored.font : DEFAULT_APPEARANCE.font,
+    };
+  } catch {
+    return { ...DEFAULT_APPEARANCE };
+  }
+}
+
+function saveAppearance(ctx: finch.MiniToolContext, preferences: AppearancePreferences): void {
+  try {
+    mkdirSync(ctx.storagePath, { recursive: true });
+    const target = path.join(ctx.storagePath, PREFERENCES_FILE);
+    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(preferences, null, 2)}\n`);
+    renameSync(temporary, target);
+  } catch (error) {
+    ctx.logger.warn(`Could not save terminal appearance: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function usesChinese(ctx: finch.MiniToolContext): boolean {
+  const locale = (ctx as { i18n?: { locale?: string } }).i18n?.locale;
+  return /^zh/i.test(locale ?? 'en-US');
+}
+
+function buildToolbar(preferences: AppearancePreferences, isZh: boolean): finch.AppPanelToolbarItem[] {
+  const fontItems: (finch.AppPanelMenuItem & { checked?: boolean })[] = [];
+  for (const [index, option] of FONT_OPTIONS.entries()) {
+    if (index === 1) fontItems.push({ id: 'font-separator', label: '', separator: true });
+    fontItems.push({
+      id: `font:${option.id}`,
+      label: fontLabel(option.id, isZh),
+      checked: option.id === preferences.font,
+    });
+  }
+  const themeItems: (finch.AppPanelMenuItem & { checked?: boolean })[] = [];
+  for (const [index, option] of THEME_OPTIONS.entries()) {
+    if (index === 1) themeItems.push({ id: 'theme-separator', label: '', separator: true });
+    themeItems.push({
+      id: `theme:${option.id}`,
+      label: themeLabel(option.id, isZh),
+      checked: option.id === preferences.theme,
+    });
+  }
+  return [
+    {
+      id: 'new-tab',
+      icon: 'ext:finch-shell-icons/plus',
+      tooltip: isZh ? '新建标签页' : 'New terminal tab',
+    },
+    {
+      id: 'clear',
+      icon: 'ext:finch-shell-icons/trash',
+      tooltip: isZh ? '清空终端' : 'Clear terminal',
+    },
+    { type: 'spacer' },
+    {
+      type: 'menu',
+      id: 'font-menu',
+      icon: 'ext:finch-shell-icons/type',
+      tooltip: isZh ? '字体' : 'Font',
+      items: fontItems,
+    },
+    {
+      type: 'menu',
+      id: 'theme-menu',
+      icon: 'palette',
+      tooltip: isZh ? '主题' : 'Theme',
+      items: themeItems,
+    },
+  ];
+}
+
+function setPanelToolbar(panel: finch.AppPanel, preferences: AppearancePreferences, isZh: boolean): void {
+  // Older Finch builds keep the static manifest toolbar; everything else still works.
+  if (typeof panel.setToolbar !== 'function') return;
+  void panel.setToolbar(buildToolbar(preferences, isZh)).catch(() => {});
+}
+
+const MAX_DROPPED_FILES = 8;
+const MAX_DROPPED_BYTES = 20 * 1024 * 1024;
+
+function droppedFileName(raw: unknown): string {
+  const base = path.basename(String(raw ?? '').replace(/\\/g, '/'))
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_')
+    .replace(/^\.+/, '')
+    .trim();
+  return Array.from(base).slice(0, 120).join('') || 'dropped-file';
+}
+
+function saveDroppedFiles(ctx: finch.MiniToolContext, rawFiles: unknown): string[] {
+  if (!Array.isArray(rawFiles) || rawFiles.length === 0) throw new Error('No files to drop.');
+  if (rawFiles.length > MAX_DROPPED_FILES) throw new Error(`Too many files (maximum ${MAX_DROPPED_FILES}).`);
+  const directory = path.join(ctx.storagePath, 'dropped');
+  mkdirSync(directory, { recursive: true });
+  const saved: string[] = [];
+  for (const rawFile of rawFiles) {
+    const entry = rawFile && typeof rawFile === 'object' ? rawFile as Record<string, unknown> : {};
+    const dataUrl = typeof entry.dataUrl === 'string' ? entry.dataUrl : '';
+    const match = /^data:[^;,]+(;base64)?,([\s\S]*)$/.exec(dataUrl);
+    if (!match?.[1]) throw new Error('Dropped file payload is invalid.');
+    if (match[2].length > Math.ceil(MAX_DROPPED_BYTES / 3) * 4 + 1024) throw new Error('Dropped file is too large.');
+    const bytes = Buffer.from(match[2], 'base64');
+    if (!bytes.length) throw new Error('Dropped file is empty.');
+    if (bytes.length > MAX_DROPPED_BYTES) throw new Error('Dropped file is too large.');
+    const name = droppedFileName(entry.name);
+    const extension = path.extname(name);
+    const stem = extension ? name.slice(0, -extension.length) : name;
+    let destination = path.join(directory, name);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        writeFileSync(destination, bytes, { flag: 'wx' });
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || attempt > 100) throw error;
+        destination = path.join(directory, `${stem}-${attempt}${extension}`);
+      }
+    }
+    saved.push(destination);
+  }
+  return saved;
 }
 
 function readProcessCwd(pid: number): string | undefined {
@@ -284,7 +444,13 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
         session.injectionConsumed = true;
         session.injection = { text: command, run: payload?.run === true };
       }
-      await safePost(panel, { type: 'terminalInit', data: session.transcript, cwd: session.cwd, running: Boolean(session.backend) });
+      await safePost(panel, {
+        type: 'terminalInit',
+        data: session.transcript,
+        cwd: session.cwd,
+        running: Boolean(session.backend),
+        appearance: appearancePrefs,
+      });
       session.pendingOutput = '';
       if (!session.backend) startBackend(ctx, panel, session);
       return;
@@ -300,6 +466,39 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
     case 'terminalRestart':
       startBackend(ctx, panel, session);
       return;
+    case 'newTab': {
+      const created = ctx.ui.createPanel({ instanceMode: 'multiple', payload: { cwd: session.cwd } });
+      await created.reveal();
+      return;
+    }
+    case 'dropFiles': {
+      const requestId = typeof message.requestId === 'string' ? message.requestId : '';
+      if (!requestId) return;
+      try {
+        const paths = saveDroppedFiles(ctx, message.files);
+        await safePost(panel, { type: 'droppedFiles', requestId, paths });
+      } catch (error) {
+        await safePost(panel, {
+          type: 'droppedFiles',
+          requestId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return;
+    }
+    case 'appearanceChange': {
+      const theme = isThemeId(message.theme) ? message.theme : appearancePrefs.theme;
+      const font = isFontId(message.font) ? message.font : appearancePrefs.font;
+      if (theme === appearancePrefs.theme && font === appearancePrefs.font) return;
+      appearancePrefs = { theme, font };
+      saveAppearance(ctx, appearancePrefs);
+      const isZh = usesChinese(ctx);
+      for (const livePanel of panels.values()) {
+        setPanelToolbar(livePanel, appearancePrefs, isZh);
+        void safePost(livePanel, { type: 'appearance', preferences: appearancePrefs });
+      }
+      return;
+    }
     case 'openUrl': {
       const raw = String(message.url ?? '').trim();
       if (!raw) return;
@@ -323,12 +522,16 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
 }
 
 export function activate(ctx: finch.MiniToolContext): void {
+  appearancePrefs = loadAppearance(ctx);
   ctx.subscriptions.push(ctx.icons.register('finch-shell-icons', {
-    restart: {
-      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8.1 8.1 0 1 0 .5 4"/><path d="M20 4v7h-7"/></svg>',
+    plus: {
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
     },
     trash: {
       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>',
+    },
+    type: {
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg>',
     },
   }));
 
@@ -336,6 +539,7 @@ export function activate(ctx: finch.MiniToolContext): void {
     panels.set(panel.id, panel);
     const existing = sessions.get(panel.id);
     if (existing) existing.visible = panel.visible;
+    setPanelToolbar(panel, appearancePrefs, usesChinese(ctx));
 
     ctx.subscriptions.push(panel.onDidReceiveMessage((message) => {
       void handleMessage(ctx, panel, message).catch((error) => {

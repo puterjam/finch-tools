@@ -1,8 +1,20 @@
 import { Terminal } from '@xterm/xterm';
 import type { IBufferRange, ILink } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import './panel.css';
+import {
+  DEFAULT_APPEARANCE,
+  fontOption,
+  isFontId,
+  isThemeId,
+  themeOption,
+  type AppearancePreferences,
+  type FontId,
+  type TerminalPalette,
+  type ThemeId,
+} from './appearance';
 
 declare global {
   interface Window {
@@ -24,6 +36,11 @@ interface HostMessage {
   message?: unknown;
   running?: unknown;
   locale?: unknown;
+  appearance?: unknown;
+  preferences?: unknown;
+  requestId?: unknown;
+  paths?: unknown;
+  error?: unknown;
 }
 
 const bridge = window.finch;
@@ -45,6 +62,56 @@ const strings = {
   },
 };
 const t = (key: keyof typeof strings.en): string => strings[isZh ? 'zh' : 'en'][key];
+const webFontFamilies: Partial<Record<FontId, string>> = {
+  'iosevka-term': 'Finch Iosevka Term',
+  'jetbrains-mono': 'Finch JetBrains Mono',
+  'cascadia-code': 'Finch Cascadia Code',
+};
+let fontApplySequence = 0;
+
+async function applyFont(fontId: FontId): Promise<void> {
+  const option = fontOption(fontId);
+  const size = isMacPlatform ? option.fontSizeMac : option.fontSizeOther;
+  const sequence = ++fontApplySequence;
+  const family = webFontFamilies[fontId];
+  if (family) {
+    try {
+      await Promise.all([
+        document.fonts.load(`400 ${size}px "${family}"`),
+        document.fonts.load(`700 ${size}px "${family}"`),
+      ]);
+    } catch {
+      // A missing bundled font falls through to the next family in the stack.
+    }
+    if (sequence !== fontApplySequence) return;
+  }
+  terminal.options.fontFamily = option.cssFamily;
+  terminal.options.fontSize = size;
+  terminal.options.lineHeight = option.lineHeight;
+  terminal.options.fontWeight = '400';
+  terminal.options.fontWeightBold = '700';
+  terminal.refresh(0, Math.max(0, terminal.rows - 1));
+  fitAndNotify();
+}
+
+function applyAppearance(theme: ThemeId, font: FontId, forceFont = false): void {
+  if (theme !== selectedTheme) {
+    selectedTheme = theme;
+    syncTheme();
+  }
+  if (forceFont || font !== selectedFont) {
+    selectedFont = font;
+    void applyFont(font);
+  }
+}
+
+function asAppearance(value: unknown): AppearancePreferences | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  if (!isThemeId(raw.theme) || !isFontId(raw.font)) return undefined;
+  return { theme: raw.theme, font: raw.font };
+}
+
 function applyLanguage(): void {
   document.documentElement.lang = isZh ? 'zh-CN' : 'en';
   document.title = t('title');
@@ -56,38 +123,166 @@ function color(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-function themeColors(): NonNullable<ConstructorParameters<typeof Terminal>[0]>['theme'] {
+type TerminalTheme = NonNullable<ConstructorParameters<typeof Terminal>[0]>['theme'];
+interface ResolvedTheme {
+  theme: TerminalTheme;
+  webglTheme: TerminalTheme;
+  background: string;
+  foreground: string;
+  selectionActive: number;
+  selectionInactive: number;
+  followsApp: boolean;
+}
+
+const isMacPlatform = /Mac/.test(navigator.platform);
+let selectedTheme: ThemeId = DEFAULT_APPEARANCE.theme;
+let selectedFont: FontId = DEFAULT_APPEARANCE.font;
+
+let colorProbeContext: CanvasRenderingContext2D | null = null;
+function parseCssColor(value: string): [number, number, number] | undefined {
+  if (!colorProbeContext) colorProbeContext = document.createElement('canvas').getContext('2d');
+  const context = colorProbeContext;
+  if (!context) return undefined;
+  context.fillStyle = '#000000';
+  context.fillStyle = value;
+  const normalized = context.fillStyle;
+  if (normalized.startsWith('#')) {
+    const hex = normalized.slice(1);
+    if (hex.length === 6) {
+      return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+    }
+  }
+  const match = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(normalized);
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+}
+
+function blendCssColor(background: string, tint: string, alpha: number): string {
+  const base = parseCssColor(background);
+  const foreground = parseCssColor(tint);
+  if (!base || !foreground) return tint;
+  const ratio = Math.max(0, Math.min(1, alpha));
+  const channels = base.map((value, index) => Math.round(value * (1 - ratio) + foreground[index] * ratio));
+  return `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function appTheme(): ResolvedTheme {
   const style = getComputedStyle(document.documentElement);
   const declaredMode = style.getPropertyValue('--finch-theme-mode').trim();
   const dark = declaredMode === 'dark' || (!declaredMode && matchMedia('(prefers-color-scheme: dark)').matches);
   const background = color('--finch-bg-root', dark ? '#17171a' : '#ffffff');
-  return {
+  const foreground = color('--finch-text-primary', dark ? '#eeeeee' : '#202124');
+  const cursor = color('--finch-accent', dark ? '#70a889' : '#3f6b56');
+  const selectionActive = 0.34;
+  const selectionInactive = 0.2;
+  const domTheme: TerminalTheme = {
     background,
-    foreground: color('--finch-text-primary', dark ? '#eeeeee' : '#202124'),
-    cursor: color('--finch-accent', dark ? '#70a889' : '#3f6b56'),
+    foreground,
+    cursor,
     cursorAccent: background,
-    selectionBackground: color('--finch-accent-dim', dark ? 'rgba(112,168,137,.35)' : 'rgba(63,107,86,.25)'),
+    selectionBackground: cursor,
+  };
+  return {
+    theme: domTheme,
+    webglTheme: {
+      ...domTheme,
+      selectionBackground: blendCssColor(background, cursor, selectionActive),
+      selectionInactiveBackground: blendCssColor(background, cursor, selectionInactive),
+    },
+    background,
+    foreground,
+    selectionActive,
+    selectionInactive,
+    followsApp: true,
   };
 }
 
+function paletteTheme(palette: TerminalPalette, webgl: boolean): TerminalTheme {
+  const theme: TerminalTheme = {
+    background: palette.background,
+    foreground: palette.foreground,
+    cursor: palette.cursor,
+    cursorAccent: palette.background,
+    selectionBackground: palette.selection,
+    black: palette.black,
+    red: palette.red,
+    green: palette.green,
+    yellow: palette.yellow,
+    blue: palette.blue,
+    magenta: palette.magenta,
+    cyan: palette.cyan,
+    white: palette.white,
+    brightBlack: palette.brightBlack,
+    brightRed: palette.brightRed,
+    brightGreen: palette.brightGreen,
+    brightYellow: palette.brightYellow,
+    brightBlue: palette.brightBlue,
+    brightMagenta: palette.brightMagenta,
+    brightCyan: palette.brightCyan,
+    brightWhite: palette.brightWhite,
+  };
+  if (!webgl) return theme;
+  return {
+    ...theme,
+    selectionBackground: blendCssColor(palette.background, palette.selection, palette.selectionActive),
+    selectionInactiveBackground: blendCssColor(palette.background, palette.selection, palette.selectionInactive),
+  };
+}
+
+function resolveTheme(themeId: ThemeId): ResolvedTheme {
+  if (themeId === 'app') return appTheme();
+  const palette = themeOption(themeId).palette;
+  if (!palette) return appTheme();
+  return {
+    theme: paletteTheme(palette, false),
+    webglTheme: paletteTheme(palette, true),
+    background: palette.background,
+    foreground: palette.foreground,
+    selectionActive: palette.selectionActive,
+    selectionInactive: palette.selectionInactive,
+    followsApp: false,
+  };
+}
+
+const initialFont = fontOption(selectedFont);
 const terminal = new Terminal({
   allowProposedApi: false,
   cursorBlink: true,
   cursorStyle: 'block',
   convertEol: false,
-  fontFamily: 'SF Mono, Menlo, Monaco, Consolas, monospace',
-  fontSize: 13,
+  fontFamily: initialFont.cssFamily,
+  fontSize: isMacPlatform ? initialFont.fontSizeMac : initialFont.fontSizeOther,
   fontWeight: '400',
-  fontWeightBold: '500',
-  lineHeight: 1.15,
+  fontWeightBold: '700',
+  lineHeight: initialFont.lineHeight,
   overviewRuler: { width: 6 },
   scrollback: 10_000,
-  theme: themeColors(),
+  theme: resolveTheme(selectedTheme).theme,
 });
 const fitAddon = new FitAddon();
 let scrollbarHideTimer = 0;
 terminal.loadAddon(fitAddon);
 terminal.open(terminalRoot);
+
+let webglAddon: WebglAddon | undefined;
+let webglActive = false;
+try {
+  const addon = new WebglAddon();
+  addon.onContextLoss(() => {
+    addon.dispose();
+    if (webglAddon === addon) {
+      webglAddon = undefined;
+      webglActive = false;
+      appliedThemeSignature = '';
+      syncTheme();
+    }
+  });
+  terminal.loadAddon(addon);
+  webglAddon = addon;
+  webglActive = true;
+} catch {
+  // No WebGL: the DOM renderer plus its selection-overlay patch stays in use.
+  webglActive = false;
+}
 
 function revealScrollbar(): void {
   terminalRoot.dataset.scrolling = '';
@@ -108,14 +303,28 @@ let appliedThemeSignature = '';
 let cwd = '';
 let panelReadySent = false;
 
+function applyPagePalette(resolved: ResolvedTheme): void {
+  const rootStyle = document.documentElement.style;
+  if (resolved.followsApp) {
+    rootStyle.removeProperty('--terminal-bg');
+    rootStyle.removeProperty('--terminal-text');
+    rootStyle.removeProperty('--terminal-border');
+  } else {
+    rootStyle.setProperty('--terminal-bg', resolved.background);
+    rootStyle.setProperty('--terminal-text', resolved.foreground);
+    rootStyle.setProperty('--terminal-border', resolved.background);
+  }
+  terminalRoot.style.setProperty('--terminal-selection-active-opacity', String(resolved.selectionActive));
+  terminalRoot.style.setProperty('--terminal-selection-inactive-opacity', String(resolved.selectionInactive));
+}
+
 function syncTheme(): void {
-  const theme = themeColors();
-  const fontFamily = 'SF Mono, Menlo, Monaco, Consolas, monospace';
-  const signature = JSON.stringify({ theme, fontFamily });
+  const resolved = resolveTheme(selectedTheme);
+  const signature = JSON.stringify({ selectedTheme, webglActive, resolved });
   if (signature === appliedThemeSignature) return;
   appliedThemeSignature = signature;
-  terminal.options.theme = theme;
-  terminal.options.fontFamily = fontFamily;
+  terminal.options.theme = webglActive ? resolved.webglTheme : resolved.theme;
+  applyPagePalette(resolved);
 }
 
 function scheduleThemeSync(): void {
@@ -133,13 +342,91 @@ function compactCwd(value: string): string {
   return segments.length ? `…/${segments[segments.length - 1]}` : t('title');
 }
 
+let commandTitle = '';
 function updatePanelTitle(): void {
-  if (!cwd || !bridge?.panel) return;
-  void bridge.panel.setTitle(compactCwd(cwd)).catch(() => {});
+  const title = commandTitle || compactCwd(cwd);
+  document.title = title;
+  void bridge?.panel?.setTitle(title).catch(() => {});
+}
+
+// xterm parses OSC 0/2 even when the PTY splits an escape across writes.
+terminal.onTitleChange((title) => {
+  commandTitle = Array.from(title.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim()).slice(0, 160).join('');
+  updatePanelTitle();
+});
+
+function clearCommandTitle(): void {
+  commandTitle = '';
+  updatePanelTitle();
 }
 
 function post(message: Record<string, unknown>): void {
   bridge?.postMessage(message);
+}
+
+interface PendingDrop {
+  resolve(paths: string[]): void;
+  reject(error: Error): void;
+  timer: number;
+}
+const pendingDrops = new Map<string, PendingDrop>();
+let dropSequence = 0;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Could not read dropped file.'));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read dropped file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function quoteDroppedPath(value: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(value)) return value;
+  if (/win/i.test(navigator.platform)) return `"${value.replace(/"/g, '\\"')}"`;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function insertDroppedPaths(paths: string[]): void {
+  if (!paths.length) return;
+  terminal.paste(paths.map(quoteDroppedPath).join(' '));
+  terminal.focus();
+}
+
+async function handleDroppedFiles(files: File[]): Promise<void> {
+  if (!files.length) return;
+  const directPaths = files.map((file) => (file as File & { path?: string }).path ?? '');
+  if (directPaths.every(Boolean)) {
+    insertDroppedPaths(directPaths);
+    return;
+  }
+  try {
+    const payload = await Promise.all(files.map(async (file) => ({
+      name: file.name || 'dropped-file',
+      dataUrl: await readFileAsDataUrl(file),
+    })));
+    const requestId = `drop-${Date.now().toString(36)}-${++dropSequence}`;
+    const paths = await new Promise<string[]>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        pendingDrops.delete(requestId);
+        reject(new Error('Timed out while saving dropped files.'));
+      }, 15000);
+      pendingDrops.set(requestId, { resolve, reject, timer });
+      post({ type: 'dropFiles', requestId, files: payload });
+    });
+    insertDroppedPaths(paths);
+  } catch (error) {
+    console.warn('Could not insert dropped file:', error);
+  }
+}
+
+function hasDroppedFiles(event: DragEvent): boolean {
+  const transfer = event.dataTransfer;
+  if (!transfer) return false;
+  return transfer.files.length > 0 || Array.from(transfer.types).includes('Files');
 }
 
 function sendPanelReady(): void {
@@ -342,22 +629,51 @@ bridge?.onMessage((raw) => {
     return;
   }
   if (message.type === 'finch:menu') {
-    if (message.itemId === 'new-session') {
-      terminal.reset();
-      post({ type: 'terminalRestart' });
-    } else if (message.itemId === 'clear') {
+    const itemId = String(message.itemId ?? '');
+    if (itemId === 'new-tab' || itemId === 'new-session') {
+      post({ type: 'newTab' });
+      return;
+    }
+    if (itemId.startsWith('font:')) {
+      const font = itemId.slice('font:'.length);
+      if (isFontId(font) && font !== selectedFont) {
+        selectedFont = font;
+        void applyFont(font);
+        post({ type: 'appearanceChange', theme: selectedTheme, font });
+      }
+      return;
+    }
+    if (itemId.startsWith('theme:')) {
+      const theme = itemId.slice('theme:'.length);
+      if (isThemeId(theme) && theme !== selectedTheme) {
+        selectedTheme = theme;
+        syncTheme();
+        post({ type: 'appearanceChange', theme, font: selectedFont });
+      }
+      return;
+    }
+    if (itemId === 'clear') {
       terminal.clear();
     }
     return;
   }
   if (message.type === 'terminalInit') {
     terminal.reset();
-    if (typeof message.data === 'string' && message.data) terminal.write(message.data);
     cwd = String(message.cwd ?? cwd);
-    updatePanelTitle();
+    clearCommandTitle();
+    if (typeof message.data === 'string' && message.data) {
+      terminal.write(message.data, message.running === false ? clearCommandTitle : undefined);
+    }
+    const appearance = asAppearance(message.appearance);
+    if (appearance) applyAppearance(appearance.theme, appearance.font, true);
     initialized = true;
     terminal.focus();
     fitAndNotify();
+    return;
+  }
+  if (message.type === 'appearance') {
+    const appearance = asAppearance(message.preferences);
+    if (appearance) applyAppearance(appearance.theme, appearance.font);
     return;
   }
   if (message.type === 'terminalStarted') {
@@ -375,12 +691,47 @@ bridge?.onMessage((raw) => {
     terminal.write(message.data);
     return;
   }
-  if (message.type === 'terminalExit') return;
+  if (message.type === 'droppedFiles') {
+    const requestId = String(message.requestId ?? '');
+    const pending = pendingDrops.get(requestId);
+    if (!pending) return;
+    pendingDrops.delete(requestId);
+    window.clearTimeout(pending.timer);
+    if (Array.isArray(message.paths)) {
+      pending.resolve(message.paths.filter((item): item is string => typeof item === 'string'));
+    } else {
+      pending.reject(new Error(String(message.error ?? 'Could not save dropped files.')));
+    }
+    return;
+  }
+  if (message.type === 'terminalExit') {
+    // Drain queued title changes before restoring the directory.
+    terminal.write('', clearCommandTitle);
+    return;
+  }
   if (message.type === 'terminalError') {
     const detail = String(message.message ?? 'Unknown error');
     terminal.writeln(`\r\n\x1b[31m${t('failedDetail')}: ${detail}\x1b[0m`);
   }
 });
+
+window.addEventListener('dragover', (event) => {
+  if (!hasDroppedFiles(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  terminalRoot.dataset.dropActive = '';
+}, true);
+window.addEventListener('dragleave', (event) => {
+  if (event.relatedTarget === null) delete terminalRoot.dataset.dropActive;
+}, true);
+window.addEventListener('drop', (event) => {
+  delete terminalRoot.dataset.dropActive;
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  terminal.focus();
+  void handleDroppedFiles(Array.from(event.dataTransfer.files));
+}, true);
 
 new ResizeObserver(fitAndNotify).observe(terminalRoot);
 new MutationObserver(scheduleThemeSync).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
@@ -390,6 +741,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleTh
 // xterm when the computed palette is unchanged.
 window.setInterval(syncTheme, 250);
 syncTheme();
+void applyFont(selectedFont);
 window.addEventListener('focus', () => terminal.focus());
 document.addEventListener('click', () => terminal.focus());
 
