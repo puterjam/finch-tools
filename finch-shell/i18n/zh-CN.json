@@ -9,5 +9,15 @@
       "font-menu": { "tooltip": "字体" },
       "theme-menu": { "tooltip": "主题" }
     }
+  },
+  "contextMenu": {
+    "copy": "复制",
+    "paste": "粘贴",
+    "split-right": "向右分屏",
+    "split-left": "向左分屏",
+    "split-down": "向下分屏",
+    "split-up": "向上分屏",
+    "close-split": "关闭分屏",
+    "clipboardError": "无法读取剪贴板"
   }
 }

@@ -20,6 +20,8 @@ interface TerminalPaneOptions {
   theme: PaneTheme;
   post(message: Record<string, unknown>): void;
   onTitle(id: string, title: string): void;
+  onFocus?(id: string): void;
+  onCloseSplit?(): boolean;
 }
 
 interface PendingDrop {
@@ -31,6 +33,8 @@ interface PendingDrop {
 interface CellRef { x: number; y: number }
 
 const isMacPlatform = /Mac/.test(navigator.platform);
+const usesBottomBaseline = /Firefox|Safari/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
+let metricsProbeContext: CanvasRenderingContext2D | null = null;
 const webFontFamilies: Partial<Record<FontId, string>> = {
   'iosevka-term': 'Finch Iosevka Term',
   'jetbrains-mono': 'Finch JetBrains Mono',
@@ -115,6 +119,7 @@ export class TerminalPane {
           this.webglAddon = undefined;
           this.webglActive = false;
           this.applyTheme(this.currentTheme);
+          this.updateCompositionOffset();
         }
       });
       this.terminal.loadAddon(addon);
@@ -124,6 +129,8 @@ export class TerminalPane {
       this.webglActive = false;
     }
     this.applyTheme(this.currentTheme);
+    this.updateCompositionOffset();
+    this.terminal.textarea?.addEventListener('focus', () => this.options.onFocus?.(this.id));
     const viewport = this.terminalRoot.querySelector<HTMLElement>('.xterm-viewport');
     viewport?.addEventListener('scroll', () => this.revealScrollbar(), { passive: true });
     this.resizeObserver = new ResizeObserver(() => this.fit());
@@ -135,8 +142,12 @@ export class TerminalPane {
   start(cwd?: string): void {
     if (cwd) this.setCwd(cwd);
     if (this.panelReadySent || this.disposed) return;
+    try {
+      this.fitAddon.fit();
+    } catch {
+      // A split can be zero-sized transiently during layout or navigation.
+    }
     this.panelReadySent = true;
-    this.fitNow();
     this.post({ type: 'panelReady', cwd: this.cwd, cols: this.terminal.cols, rows: this.terminal.rows });
   }
 
@@ -145,6 +156,14 @@ export class TerminalPane {
   }
 
   focus(): void { this.terminal.focus(); }
+  hasFocus(): boolean { return Boolean(this.terminal.textarea && document.activeElement === this.terminal.textarea); }
+  captureScrollTop(): number {
+    return this.terminalRoot.querySelector<HTMLElement>('.xterm-viewport')?.scrollTop ?? 0;
+  }
+  restoreScrollTop(top: number): void {
+    const viewport = this.terminalRoot.querySelector<HTMLElement>('.xterm-viewport');
+    if (viewport) viewport.scrollTop = top;
+  }
   clear(): void { this.terminal.clear(); }
   paste(text: string): void { this.terminal.paste(text); this.focus(); }
   hasSelection(): boolean { return Boolean(this.terminal.getSelection()); }
@@ -173,7 +192,10 @@ export class TerminalPane {
     if (this.disposed) return;
     try {
       this.fitAddon.fit();
-      this.post({ type: 'terminalResize', cols: this.terminal.cols, rows: this.terminal.rows });
+      if (this.panelReadySent) {
+        this.post({ type: 'terminalResize', cols: this.terminal.cols, rows: this.terminal.rows });
+      }
+      this.updateCompositionOffset();
     } catch {
       // A split can be zero-sized transiently during layout or navigation.
     }
@@ -216,7 +238,59 @@ export class TerminalPane {
     this.terminal.options.lineHeight = option.lineHeight;
     this.webglAddon?.clearTextureAtlas();
     this.terminal.refresh(0, Math.max(0, this.terminal.rows - 1));
+    this.updateCompositionOffset();
     this.fit();
+  }
+
+  /**
+   * Align xterm's HTML composition overlay with the WebGL glyph baseline.
+   * WebGL draws glyphs anchored to the ideographic/bottom baseline at the
+   * bottom of the measured char box, whereas `.composition-view` centers text
+   * inside `line-height: cellHeight`, which sits ~1-2px higher on macOS.
+   */
+  private updateCompositionOffset(): void {
+    if (!this.webglActive) {
+      this.terminalRoot.style.setProperty('--terminal-composition-offset-y', '0px');
+      return;
+    }
+    const fontFamily = this.terminal.options.fontFamily || 'monospace';
+    const fontSize = this.terminal.options.fontSize || 13;
+    const lineHeight = this.terminal.options.lineHeight || 1;
+    const charMeasure = this.terminalRoot.querySelector<HTMLElement>('.xterm-char-measure-element');
+    const measuredCharHeight = charMeasure?.getBoundingClientRect().height || 0;
+    if (!measuredCharHeight) return;
+
+    if (!metricsProbeContext) metricsProbeContext = document.createElement('canvas').getContext('2d');
+    const ctx = metricsProbeContext;
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const deviceCharHeight = Math.ceil(measuredCharHeight * dpr);
+    const deviceCellHeight = Math.floor(deviceCharHeight * lineHeight);
+    const cellHeight = deviceCellHeight / dpr;
+    const charHeight = deviceCharHeight / dpr;
+    const charTop = Math.floor((deviceCellHeight - deviceCharHeight) / 2) / dpr;
+
+    ctx.font = `400 ${fontSize}px ${fontFamily}`;
+    ctx.textBaseline = 'alphabetic';
+    const alpha = ctx.measureText('H');
+    ctx.textBaseline = usesBottomBaseline ? 'bottom' : 'ideographic';
+    const anchored = ctx.measureText('H');
+
+    if (
+      typeof alpha.fontBoundingBoxAscent !== 'number'
+      || typeof alpha.fontBoundingBoxDescent !== 'number'
+      || typeof alpha.actualBoundingBoxAscent !== 'number'
+      || typeof anchored.actualBoundingBoxAscent !== 'number'
+    ) {
+      return;
+    }
+
+    const webglGlyphTop = charTop + charHeight - anchored.actualBoundingBoxAscent;
+    const cssBoxHeight = alpha.fontBoundingBoxAscent + alpha.fontBoundingBoxDescent;
+    const cssGlyphTop = (cellHeight - cssBoxHeight) / 2 + (alpha.fontBoundingBoxAscent - alpha.actualBoundingBoxAscent);
+    const delta = Math.max(-6, Math.min(6, Math.round((webglGlyphTop - cssGlyphTop) * 2) / 2));
+    this.terminalRoot.style.setProperty('--terminal-composition-offset-y', `${delta}px`);
   }
 
   copySelection(selected?: string): boolean {
@@ -239,13 +313,22 @@ export class TerminalPane {
   private bindTerminal(): void {
     this.terminal.onScroll(() => this.revealScrollbar());
     this.terminal.onData((data) => this.post({ type: 'terminalInput', data }));
-    this.terminal.onResize(({ cols, rows }) => this.post({ type: 'terminalResize', cols, rows }));
+    this.terminal.onResize(({ cols, rows }) => {
+      if (this.panelReadySent) this.post({ type: 'terminalResize', cols, rows });
+    });
     this.terminal.onTitleChange((title) => {
       this.commandTitle = Array.from(title.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim()).slice(0, 160).join('');
       this.updateTitle();
     });
     this.terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true;
+      const isCloseSplit = isMacPlatform
+        ? event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey && (event.code === 'KeyX' || event.key.toLowerCase() === 'x')
+        : event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && (event.code === 'KeyX' || event.key.toLowerCase() === 'x');
+      if (isCloseSplit && this.options.onCloseSplit?.()) {
+        event.preventDefault();
+        return false;
+      }
       if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return true;
       if (event.code !== 'KeyC' && event.key.toLowerCase() !== 'c') return true;
       if (!this.copySelection()) return true;

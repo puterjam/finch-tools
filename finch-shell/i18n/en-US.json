@@ -9,5 +9,15 @@
       "font-menu": { "tooltip": "Font" },
       "theme-menu": { "tooltip": "Theme" }
     }
+  },
+  "contextMenu": {
+    "copy": "Copy",
+    "paste": "Paste",
+    "split-right": "Split Right",
+    "split-left": "Split Left",
+    "split-down": "Split Down",
+    "split-up": "Split Up",
+    "close-split": "Close Split",
+    "clipboardError": "Could not read the clipboard"
   }
 }

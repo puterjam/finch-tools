@@ -15,6 +15,7 @@ import {
   themeLabel,
   type AppearancePreferences,
 } from './appearance';
+import { sanitizeLayout, type LayoutNode } from './layout';
 
 interface NodePtyModule {
   spawn(file: string, args: string[] | string, options: {
@@ -50,6 +51,7 @@ interface PanelMessage {
   files?: unknown;
   paths?: unknown;
   error?: unknown;
+  layout?: unknown;
 }
 
 interface PendingInjection {
@@ -77,6 +79,7 @@ const require = createRequire(import.meta.url);
 let nodePtyModule: NodePtyModule | undefined;
 const sessions = new Map<string, TerminalSession>();
 const panels = new Map<string, finch.AppPanel>();
+const panelVisibility = new Map<string, boolean>();
 
 function sessionKey(panelId: string, paneId: string): string {
   return `${panelId}:${paneId}`;
@@ -87,7 +90,9 @@ function messagePaneId(message: PanelMessage): string {
   return /^[a-zA-Z0-9_-]{1,64}$/.test(value) ? value : 'main';
 }
 const PREFERENCES_FILE = 'appearance.json';
+const LAYOUT_FILE = 'layout.json';
 let appearancePrefs: AppearancePreferences = { ...DEFAULT_APPEARANCE };
+let savedLayout: LayoutNode | undefined;
 const MAX_TRANSCRIPT = 1_000_000;
 const CWD_POLL_INTERVAL = 1000;
 // Give the shell a moment to finish drawing its prompt before typing into it,
@@ -204,6 +209,27 @@ function saveAppearance(ctx: finch.MiniToolContext, preferences: AppearancePrefe
     renameSync(temporary, target);
   } catch (error) {
     ctx.logger.warn(`Could not save terminal appearance: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function loadLayout(ctx: finch.MiniToolContext): LayoutNode | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(ctx.storagePath, LAYOUT_FILE), 'utf8')) as unknown;
+    return sanitizeLayout(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+function saveLayout(ctx: finch.MiniToolContext, layout: LayoutNode): void {
+  try {
+    mkdirSync(ctx.storagePath, { recursive: true });
+    const target = path.join(ctx.storagePath, LAYOUT_FILE);
+    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(layout, null, 2)}\n`);
+    renameSync(temporary, target);
+  } catch (error) {
+    ctx.logger.warn(`Could not save terminal layout: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -497,6 +523,8 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
   const key = sessionKey(panel.id, paneId);
   let session = sessions.get(key);
   if (!session) {
+    const trackedVisible = panelVisibility.get(panel.id);
+    const siblingVisible = sessions.get(sessionKey(panel.id, 'main'))?.visible;
     session = {
       panelId: panel.id,
       paneId,
@@ -506,7 +534,7 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       transcript: '',
       pendingOutput: '',
       ready: false,
-      visible: panel.visible,
+      visible: trackedVisible ?? siblingVisible ?? Boolean(panel.visible),
       generation: 0,
     };
     sessions.set(key, session);
@@ -524,6 +552,14 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
         }
       }
       session.ready = true;
+      // Split panes are created by direct interaction inside a live panel; if
+      // the host handle kept a stale `visible: false`, inherit visibility from
+      // the tracked panel state or active main pane instead of buffering forever.
+      const trackedVisible = panelVisibility.get(panel.id);
+      const siblingVisible = sessions.get(sessionKey(panel.id, 'main'))?.visible;
+      if (!session.visible && (trackedVisible === true || (paneId !== 'main' && (siblingVisible === true || trackedVisible !== false)))) {
+        session.visible = true;
+      }
       session.cwd = resolveCwd(message, panel);
       session.cols = normalizeDimension(message.cols, session.cols, 500);
       session.rows = normalizeDimension(message.rows, session.rows, 200);
@@ -535,6 +571,10 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
         session.injectionConsumed = true;
         session.injection = { text: command, run: payload?.run === true };
       }
+      const singleWindow = payload?.single === true || Boolean(command);
+      const restoredLayout = paneId === 'main' && !singleWindow && savedLayout?.kind === 'split'
+        ? savedLayout
+        : undefined;
       await safePost(panel, {
         type: 'terminalInit',
         paneId,
@@ -542,6 +582,7 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
         cwd: session.cwd,
         running: Boolean(session.backend),
         appearance: appearancePrefs,
+        ...(restoredLayout ? { layout: restoredLayout } : {}),
       });
       session.pendingOutput = '';
       if (!session.backend) startBackend(ctx, panel, session);
@@ -563,8 +604,18 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       sessions.delete(key);
       return;
     case 'newTab': {
-      const created = ctx.ui.createPanel({ instanceMode: 'multiple', payload: { cwd: session.cwd } });
+      const created = ctx.ui.createPanel({
+        instanceMode: 'multiple',
+        payload: { cwd: session.cwd, single: true },
+      });
       await created.reveal();
+      return;
+    }
+    case 'layoutChange': {
+      const next = sanitizeLayout(message.layout);
+      if (!next) return;
+      savedLayout = next;
+      saveLayout(ctx, next);
       return;
     }
     case 'dropFiles': {
@@ -654,6 +705,7 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
 
 export function activate(ctx: finch.MiniToolContext): void {
   appearancePrefs = loadAppearance(ctx);
+  savedLayout = loadLayout(ctx);
   ctx.subscriptions.push(ctx.icons.register('finch-shell-icons', {
     plus: {
       svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
@@ -668,8 +720,9 @@ export function activate(ctx: finch.MiniToolContext): void {
 
   ctx.subscriptions.push(ctx.ui.onDidOpenPanel((panel) => {
     panels.set(panel.id, panel);
+    if (!panelVisibility.has(panel.id)) panelVisibility.set(panel.id, Boolean(panel.visible));
     const existing = sessions.get(sessionKey(panel.id, 'main'));
-    if (existing) existing.visible = panel.visible;
+    if (existing) existing.visible = panelVisibility.get(panel.id) ?? Boolean(panel.visible);
     setPanelToolbar(panel, appearancePrefs, usesChinese(ctx));
 
     ctx.subscriptions.push(panel.onDidReceiveMessage((message) => {
@@ -679,6 +732,7 @@ export function activate(ctx: finch.MiniToolContext): void {
     }));
 
     ctx.subscriptions.push(panel.onDidChangeVisibility((visible) => {
+      panelVisibility.set(panel.id, visible);
       for (const session of sessions.values()) {
         if (session.panelId !== panel.id) continue;
         session.visible = visible;
@@ -697,6 +751,7 @@ export function activate(ctx: finch.MiniToolContext): void {
         sessions.delete(key);
       }
       panels.delete(panel.id);
+      panelVisibility.delete(panel.id);
     }));
   }));
 

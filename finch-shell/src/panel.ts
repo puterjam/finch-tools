@@ -3,13 +3,15 @@ import '@xterm/xterm/css/xterm.css';
 import './panel.css';
 import { TerminalPane } from './terminal-pane';
 import {
-  clampSplitRatio, containsLeaf, firstLeaf, removeLeaf, splitLeaf,
+  clampSplitRatio, collectLeaves, firstLeaf, maxSequence, removeLeaf, sanitizeLayout, splitLeaf,
   type LayoutNode, type SplitDirection, type SplitNode,
 } from './layout';
 import {
   DEFAULT_APPEARANCE, fontOption, isFontId, isThemeId, themeOption,
   type AppearancePreferences, type FontId, type TerminalPalette, type ThemeId,
 } from './appearance';
+import enUS from '../i18n/en-US.json';
+import zhCN from '../i18n/zh-CN.json';
 
 declare global {
   interface Window {
@@ -134,12 +136,31 @@ let layout: LayoutNode = { kind: 'leaf', id: 'main' };
 let activePaneId = 'main';
 let paneSequence = 0;
 let splitSequence = 0;
+let layoutRestored = false;
+const isMacPlatform = /Mac/.test(navigator.platform);
+const CLOSE_SPLIT_SHORTCUT = isMacPlatform ? '⇧⌘X' : 'Ctrl+Shift+X';
+
+function isCloseSplitShortcut(event: KeyboardEvent): boolean {
+  const isX = event.code === 'KeyX' || event.key.toLowerCase() === 'x';
+  if (!isX || event.altKey) return false;
+  return isMacPlatform
+    ? event.metaKey && event.shiftKey && !event.ctrlKey
+    : event.ctrlKey && event.shiftKey && !event.metaKey;
+}
+
+function persistLayout(): void {
+  post({ type: 'layoutChange', layout });
+}
 
 function post(message: Record<string, unknown>): void { bridge?.postMessage(message); }
 function activePane(): TerminalPane { return panes.get(activePaneId) ?? panes.values().next().value as TerminalPane; }
 
+function contextMenuLabels() {
+  return isZh ? zhCN.contextMenu : enUS.contextMenu;
+}
+
 function updateActiveTitle(): void {
-  const title = titles.get(activePaneId) || (isZh ? '终端' : 'Shell');
+  const title = titles.get(activePaneId) || (isZh ? zhCN.appPanel.title : enUS.appPanel.title);
   document.title = title;
   void bridge?.panel?.setTitle(title).catch(() => {});
 }
@@ -159,6 +180,10 @@ function createPane(id: string, cwd: string): TerminalPane {
       titles.set(paneId, title);
       if (paneId === activePaneId) updateActiveTitle();
     },
+    onFocus: (paneId) => {
+      if (paneId !== activePaneId) setActive(paneId);
+    },
+    onCloseSplit: () => closeActiveSplit(),
   });
   panes.set(id, pane);
   return pane;
@@ -197,6 +222,7 @@ function resizeDivider(node: SplitNode, divider: HTMLElement, event: PointerEven
     divider.removeEventListener('pointerup', finish);
     divider.removeEventListener('pointercancel', finish);
     fitAll();
+    persistLayout();
   };
   divider.addEventListener('pointermove', move);
   divider.addEventListener('pointerup', finish);
@@ -232,6 +258,7 @@ function renderNode(node: LayoutNode): HTMLElement {
     first.style.flexGrow = String(node.ratio);
     second.style.flexGrow = String(1 - node.ratio);
     fitAll();
+    persistLayout();
   });
   const second = document.createElement('div');
   second.className = 'split-child';
@@ -242,8 +269,14 @@ function renderNode(node: LayoutNode): HTMLElement {
 }
 
 function renderLayout(): void {
+  const scrollPositions = new Map<string, number>();
+  for (const [id, pane] of panes) scrollPositions.set(id, pane.captureScrollTop());
   root.replaceChildren(renderNode(layout));
-  for (const [id, pane] of panes) pane.element.dataset.active = String(id === activePaneId);
+  for (const [id, pane] of panes) {
+    pane.element.dataset.active = String(id === activePaneId);
+    const top = scrollPositions.get(id);
+    if (top) pane.restoreScrollTop(top);
+  }
 }
 
 function fitAll(): void {
@@ -263,13 +296,17 @@ function splitActive(direction: SplitDirection): void {
   pane.start();
   setActive(id, true);
   fitAll();
+  persistLayout();
+  requestAnimationFrame(() => {
+    if (activePaneId === id) pane.focus();
+  });
 }
 
-function closeActiveSplit(): void {
-  if (layout.kind === 'leaf') return;
+function closeActiveSplit(): boolean {
+  if (layout.kind === 'leaf') return false;
   const closingId = activePaneId;
   const remaining = removeLeaf(layout, closingId);
-  if (!remaining) return;
+  if (!remaining) return false;
   post({ type: 'closePane', paneId: closingId });
   panes.get(closingId)?.dispose();
   panes.delete(closingId);
@@ -277,6 +314,29 @@ function closeActiveSplit(): void {
   layout = remaining;
   activePaneId = firstLeaf(layout);
   renderLayout();
+  setActive(activePaneId, true);
+  fitAll();
+  persistLayout();
+  return true;
+}
+
+function restoreLayout(saved: LayoutNode, cwd: string): void {
+  if (layoutRestored || layout.kind !== 'leaf' || saved.kind !== 'split') return;
+  layoutRestored = true;
+  const leaves = collectLeaves(saved);
+  paneSequence = Math.max(paneSequence, maxSequence(saved, 'pane-'));
+  splitSequence = Math.max(splitSequence, maxSequence(saved, 'split-'));
+  const added: TerminalPane[] = [];
+  for (const id of leaves) {
+    if (panes.has(id)) continue;
+    added.push(createPane(id, cwd));
+  }
+  layout = saved;
+  renderLayout();
+  for (const pane of added) {
+    pane.mount();
+    pane.start(cwd);
+  }
   setActive(activePaneId, true);
   fitAll();
 }
@@ -330,7 +390,7 @@ document.body.append(contextMenu);
 let contextPaneId = '';
 let contextSelection = '';
 
-interface ContextItem { id?: string; label?: string; disabled?: boolean; separator?: boolean }
+interface ContextItem { id?: string; label?: string; shortcut?: string; disabled?: boolean; separator?: boolean }
 
 function closeContextMenu(): void {
   contextMenu.hidden = true;
@@ -355,7 +415,7 @@ async function runContextAction(id: string): Promise<void> {
         if (text) pane.paste(text);
         pane.focus();
       } catch {
-        void bridge?.ui?.toast({ title: isZh ? '无法读取剪贴板' : 'Could not read the clipboard', variant: 'warning' }).catch(() => {});
+        void bridge?.ui?.toast({ title: contextMenuLabels().clipboardError, variant: 'warning' }).catch(() => {});
       }
       break;
     case 'split-right': splitActive('right'); break;
@@ -373,16 +433,17 @@ function showContextMenu(event: MouseEvent, pane: TerminalPane): void {
   setActive(pane.id);
   contextPaneId = pane.id;
   if (pane.selectionValue) contextSelection = pane.selectionValue;
+  const labels = contextMenuLabels();
   const items: ContextItem[] = [
-    { id: 'copy', label: 'Copy', disabled: !contextSelection },
-    { id: 'paste', label: 'Paste' },
+    { id: 'copy', label: labels.copy, disabled: !contextSelection },
+    { id: 'paste', label: labels.paste },
     { separator: true },
-    { id: 'split-right', label: 'Split Right' },
-    { id: 'split-left', label: 'Split Left' },
-    { id: 'split-down', label: 'Split Down' },
-    { id: 'split-up', label: 'Split Up' },
+    { id: 'split-right', label: labels['split-right'] },
+    { id: 'split-left', label: labels['split-left'] },
+    { id: 'split-down', label: labels['split-down'] },
+    { id: 'split-up', label: labels['split-up'] },
     { separator: true },
-    { id: 'close-split', label: 'Close Split', disabled: layout.kind === 'leaf' },
+    { id: 'close-split', label: labels['close-split'], shortcut: CLOSE_SPLIT_SHORTCUT, disabled: layout.kind === 'leaf' },
   ];
   contextMenu.replaceChildren();
   for (const item of items) {
@@ -397,7 +458,16 @@ function showContextMenu(event: MouseEvent, pane: TerminalPane): void {
     button.type = 'button';
     button.className = 'context-item';
     button.setAttribute('role', 'menuitem');
-    button.textContent = item.label ?? '';
+    const label = document.createElement('span');
+    label.className = 'context-label';
+    label.textContent = item.label ?? '';
+    button.append(label);
+    if (item.shortcut) {
+      const kbd = document.createElement('kbd');
+      kbd.className = 'context-kbd';
+      kbd.textContent = item.shortcut;
+      button.append(kbd);
+    }
     button.disabled = Boolean(item.disabled);
     button.addEventListener('pointerdown', (pointerEvent) => pointerEvent.preventDefault());
     button.addEventListener('click', () => void runContextAction(item.id ?? ''));
@@ -413,6 +483,11 @@ function showContextMenu(event: MouseEvent, pane: TerminalPane): void {
 window.addEventListener('keydown', (event) => {
   for (const pane of panes.values()) pane.syncModifierState(event);
 }, true);
+window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || !contextMenu.hidden) return;
+  if (!isCloseSplitShortcut(event)) return;
+  if (closeActiveSplit()) event.preventDefault();
+});
 window.addEventListener('keyup', (event) => {
   for (const pane of panes.values()) pane.syncModifierState(event);
 }, true);
@@ -423,11 +498,13 @@ root.addEventListener('contextmenu', (event) => {
 });
 root.addEventListener('pointerdown', (event) => {
   const element = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-pane-id]') : null;
-  if (element?.dataset.paneId) {
-    setActive(element.dataset.paneId);
+  const paneId = element?.dataset.paneId;
+  if (paneId) {
+    const pane = panes.get(paneId);
+    setActive(paneId, event.button === 0 && Boolean(pane && !pane.hasFocus()));
     if (event.button === 2) {
-      contextPaneId = element.dataset.paneId;
-      contextSelection = panes.get(contextPaneId)?.selectionValue ?? '';
+      contextPaneId = paneId;
+      contextSelection = pane?.selectionValue ?? '';
     }
   }
 }, true);
@@ -494,6 +571,10 @@ bridge?.onMessage((raw) => {
   if (appearance) applyAppearance(appearance, message.type === 'terminalInit' && (message.paneId || 'main') === 'main');
   const pane = panes.get(message.paneId || 'main');
   pane?.handleMessage(message);
+  if (message.type === 'terminalInit' && (message.paneId || 'main') === 'main' && message.layout) {
+    const saved = sanitizeLayout(message.layout);
+    if (saved) restoreLayout(saved, String(message.cwd ?? pane?.cwdValue ?? ''));
+  }
   if ((message.type === 'terminalStarted' || message.type === 'terminalInit') && pane?.id === activePaneId) pane.focus();
 });
 

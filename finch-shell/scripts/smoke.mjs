@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findLinks } from '../src/links.ts';
 import { UnderlineNormalizer, rewriteUnderlineStyles, sanitizeTerminalOutput, stripOsc8Hyperlinks } from '../src/sgr.ts';
-import { clampSplitRatio, firstLeaf, removeLeaf, splitLeaf } from '../src/layout.ts';
+import { clampSplitRatio, collectLeaves, firstLeaf, maxSequence, removeLeaf, sanitizeLayout, splitLeaf } from '../src/layout.ts';
 
 
 // ── Split tree structure ─────────────────────────────────────────────────────
@@ -31,6 +31,22 @@ assert.equal(removeLeaf(tree, 'main'), undefined);
 assert.equal(clampSplitRatio(0.01, 500, 120), 0.24);
 assert.equal(clampSplitRatio(0.99, 500, 120), 0.76);
 assert.equal(clampSplitRatio(0.5, 100, 120), 0.5);
+
+// Layout persistence sanitization (including when `main` was closed)
+const sanitized = sanitizeLayout({
+  kind: 'split',
+  id: 'split-2',
+  axis: 'row',
+  ratio: 0.98,
+  first: { kind: 'leaf', id: 'pane-2' },
+  second: { kind: 'leaf', id: 'pane-3' },
+});
+assert.ok(sanitized && sanitized.kind === 'split');
+assert.equal(sanitized.ratio, 0.9);
+assert.deepEqual(collectLeaves(sanitized), ['main', 'pane-3']);
+assert.equal(maxSequence(sanitized, 'pane-'), 3);
+assert.equal(maxSequence(sanitized, 'split-'), 2);
+assert.equal(sanitizeLayout({ kind: 'split', id: 's', axis: 'diagonal', ratio: 0.5 }), undefined);
 
 // ── Link detection (panel side) ───────────────────────────────────────────────
 
@@ -128,6 +144,7 @@ const panel = {
 const openedFiles = [];
 const openedUrls = [];
 const notices = [];
+const createdPanels = [];
 const ctx = {
   storagePath,
   subscriptions: [],
@@ -141,7 +158,10 @@ const ctx = {
       openPanelListener = listener;
       return { dispose() {} };
     },
-    createPanel() { throw new Error('not used'); },
+    createPanel(options) {
+      createdPanels.push(options);
+      return { async reveal() {} };
+    },
     async openFilePreview(file) { openedFiles.push(file); },
     notify(message, type) { notices.push({ message, type }); },
   },
@@ -220,6 +240,110 @@ if (process.platform !== 'win32') {
     }
   }
   assert.equal(resolved, path.join(root, 'sub', 'demo.ts'), 'relative path after cd should resolve against the shell cwd');
+
+  // ── Split pane inherits live visibility even when panel.visible stays stale ─
+  let splitMessageListener;
+  let splitVisibilityListener;
+  const splitPosted = [];
+  const splitPanel = {
+    id: 'smoke-split-panel',
+    visible: false,
+    view: 'session',
+    payload: { cwd: root },
+    async postMessage(message) {
+      splitPosted.push(message);
+    },
+    async reveal() {},
+    onDidReceiveMessage(listener) {
+      splitMessageListener = listener;
+      return { dispose() {} };
+    },
+    onDidChangeVisibility(listener) {
+      splitVisibilityListener = listener;
+      return { dispose() {} };
+    },
+    onDidDispose() {
+      return { dispose() {} };
+    },
+  };
+  openPanelListener(splitPanel);
+  await splitMessageListener({ type: 'panelReady', paneId: 'main', cwd: root, cols: 80, rows: 24 });
+  // Host reports visibility through the event while panel.visible stays false.
+  splitVisibilityListener(true);
+  await splitMessageListener({ type: 'panelReady', paneId: 'pane-1', cwd: root, cols: 80, rows: 24 });
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  await splitMessageListener({ type: 'terminalInput', paneId: 'pane-1', data: "printf 'SPLIT_VISIBLE_OK\\n'\r" });
+  await splitMessageListener({ type: 'terminalInput', paneId: 'main', data: "printf 'MAIN_ISOLATED_OK\\n'\r" });
+
+  let splitMatched = false;
+  const splitDeadline = Date.now() + 5000;
+  while (Date.now() < splitDeadline) {
+    const mainText = splitPosted
+      .filter((item) => item.type === 'terminalData' && item.paneId === 'main')
+      .map((item) => item.data)
+      .join('');
+    const paneText = splitPosted
+      .filter((item) => item.type === 'terminalData' && item.paneId === 'pane-1')
+      .map((item) => item.data)
+      .join('');
+    if (paneText.includes('SPLIT_VISIBLE_OK') && mainText.includes('MAIN_ISOLATED_OK')) {
+      assert.equal(mainText.includes('SPLIT_VISIBLE_OK'), false, 'split pane input must not leak into main pane');
+      assert.equal(paneText.includes('MAIN_ISOLATED_OK'), false, 'main pane input must not leak into split pane');
+      splitMatched = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(splitMatched, true, `split pane should receive live PTY output when visibility was updated via event: ${JSON.stringify(splitPosted)}`);
+  await splitMessageListener({ type: 'closePane', paneId: 'pane-1' });
+
+  // ── Persisted split layout restores on normal open, skipped on + newTab ────
+  const persistedLayout = {
+    kind: 'split',
+    id: 'split-1',
+    axis: 'row',
+    ratio: 0.4,
+    first: { kind: 'leaf', id: 'main' },
+    second: { kind: 'leaf', id: 'pane-1' },
+  };
+  await splitMessageListener({ type: 'layoutChange', layout: persistedLayout });
+  await splitMessageListener({ type: 'newTab', paneId: 'main' });
+  await settle();
+  assert.equal(createdPanels.at(-1)?.payload?.single, true, 'newTab should open a single-pane window');
+
+  const restoredPosted = [];
+  let restoredListener;
+  openPanelListener({
+    id: 'smoke-restored-panel',
+    visible: true,
+    view: 'session',
+    payload: { cwd: root },
+    async postMessage(message) { restoredPosted.push(message); },
+    async reveal() {},
+    onDidReceiveMessage(listener) { restoredListener = listener; return { dispose() {} }; },
+    onDidChangeVisibility() { return { dispose() {} }; },
+    onDidDispose() { return { dispose() {} }; },
+  });
+  await restoredListener({ type: 'panelReady', paneId: 'main', cwd: root, cols: 80, rows: 24 });
+  const restoredInit = restoredPosted.find((item) => item.type === 'terminalInit');
+  assert.deepEqual(restoredInit?.layout, persistedLayout, 'normal open should restore persisted split layout');
+
+  const singlePosted = [];
+  let singleListener;
+  openPanelListener({
+    id: 'smoke-single-panel',
+    visible: true,
+    view: 'session',
+    payload: { cwd: root, single: true },
+    async postMessage(message) { singlePosted.push(message); },
+    async reveal() {},
+    onDidReceiveMessage(listener) { singleListener = listener; return { dispose() {} }; },
+    onDidChangeVisibility() { return { dispose() {} }; },
+    onDidDispose() { return { dispose() {} }; },
+  });
+  await singleListener({ type: 'panelReady', paneId: 'main', cwd: root, cols: 80, rows: 24 });
+  const singleInit = singlePosted.find((item) => item.type === 'terminalInit');
+  assert.equal(singleInit?.layout, undefined, 'newTab single window should not restore split layout');
 }
 
 extension.deactivate?.();

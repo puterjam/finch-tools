@@ -10,7 +10,7 @@ Use the font and theme menus on the right side of the toolbar to change the term
 
 Select text with the mouse, then copy with `Ctrl+Shift+C` and paste with `Ctrl+Shift+V` (`Cmd+C` and `Cmd+V` on macOS). Plain `Ctrl+C` still sends an interrupt to the running program, as in any terminal.
 
-Right-click a terminal for **Copy**, **Paste**, four-way splits (**Split Right**, **Split Left**, **Split Down**, **Split Up**), and **Close Split**. Every split runs an independent shell in the same working directory. Drag a divider to resize the neighboring terminals; closing a split exits only that split's shell.
+Right-click a terminal for **Copy**, **Paste**, four-way splits (**Split Right**, **Split Left**, **Split Down**, **Split Up**), and **Close Split**. Every split runs an independent shell in the same working directory. Drag a divider to resize the neighboring terminals; closing a split exits only that split's shell. Press `Ctrl+Shift+X` (`Shift+Cmd+X` on macOS) to close the current split. The split layout and its sizes are restored the next time you open Shell.
 
 Hold `Ctrl` (`Cmd` on macOS) to turn URLs, and local file paths in the output, into underlined links. Clicking a URL opens it in Finch's browser panel; clicking a file path opens the file in Finch's file preview (relative paths resolve against the shell's current directory, and `:line` / `:column` suffixes are ignored). Without the modifier held, the text behaves like ordinary output, so selecting and copying is unaffected.
 
@@ -34,7 +34,7 @@ The package includes native runtimes for macOS (Apple Silicon and Intel), Window
 
 用鼠标选中文本后，可用 `Ctrl+Shift+C` 复制、`Ctrl+Shift+V` 粘贴（macOS 为 `Cmd+C` 与 `Cmd+V`）。单独的 `Ctrl+C` 仍然向正在运行的程序发送中断信号，与常规终端一致。
 
-右键终端可使用**复制**、**粘贴**、四向分屏（右、左、下、上）和**关闭分屏**。每个分屏都在同一工作目录中运行独立的 shell。拖动分隔线可调整相邻终端的大小；关闭分屏只会结束该分屏的 shell。
+右键终端可使用**复制**、**粘贴**、四向分屏（右、左、下、上）和**关闭分屏**。每个分屏都在同一工作目录中运行独立的 shell。拖动分隔线可调整相邻终端的大小；关闭分屏只会结束该分屏的 shell。按 `Ctrl+Shift+X`（macOS 为 `Shift+Cmd+X`）关闭当前分屏。分屏布局与大小会保存，下次打开终端时恢复。
 
 按住 `Ctrl`（macOS 为 `Cmd`），输出中的网址和本地文件路径会变成带下划线的链接。点击网址在 Finch 的浏览器面板中打开；点击文件路径在 Finch 的文件预览中打开（相对路径按 shell 当前目录解析，`:行号` / `:列号` 后缀会被忽略）。不按修饰键时它与普通文本无异，不影响选中和复制。
 
