@@ -5,6 +5,32 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findLinks } from '../src/links.ts';
 import { UnderlineNormalizer, rewriteUnderlineStyles, sanitizeTerminalOutput, stripOsc8Hyperlinks } from '../src/sgr.ts';
+import { clampSplitRatio, firstLeaf, removeLeaf, splitLeaf } from '../src/layout.ts';
+
+
+// ── Split tree structure ─────────────────────────────────────────────────────
+
+let tree = { kind: 'leaf', id: 'main' };
+tree = splitLeaf(tree, 'main', 'right', 's1', 'right');
+assert.equal(tree.kind, 'split');
+if (tree.kind === 'split') {
+  assert.equal(tree.axis, 'row');
+  assert.equal(tree.first.kind === 'leaf' && tree.first.id, 'main');
+  assert.equal(tree.second.kind === 'leaf' && tree.second.id, 'right');
+}
+tree = splitLeaf(tree, 'right', 'down', 's2', 'down');
+tree = splitLeaf(tree, 'down', 'left', 's3', 'left');
+tree = splitLeaf(tree, 'left', 'up', 's4', 'up');
+assert.equal(firstLeaf(tree), 'main');
+tree = removeLeaf(tree, 'up');
+tree = removeLeaf(tree, 'left');
+tree = removeLeaf(tree, 'down');
+tree = removeLeaf(tree, 'right');
+assert.deepEqual(tree, { kind: 'leaf', id: 'main' });
+assert.equal(removeLeaf(tree, 'main'), undefined);
+assert.equal(clampSplitRatio(0.01, 500, 120), 0.24);
+assert.equal(clampSplitRatio(0.99, 500, 120), 0.76);
+assert.equal(clampSplitRatio(0.5, 100, 120), 0.5);
 
 // ── Link detection (panel side) ───────────────────────────────────────────────
 

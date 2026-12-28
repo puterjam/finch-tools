@@ -37,6 +37,7 @@ interface TerminalBackend {
 
 interface PanelMessage {
   type?: string;
+  paneId?: unknown;
   data?: unknown;
   cwd?: unknown;
   cols?: unknown;
@@ -57,6 +58,8 @@ interface PendingInjection {
 }
 
 interface TerminalSession {
+  panelId: string;
+  paneId: string;
   backend?: TerminalBackend;
   cwd: string;
   cols: number;
@@ -74,6 +77,15 @@ const require = createRequire(import.meta.url);
 let nodePtyModule: NodePtyModule | undefined;
 const sessions = new Map<string, TerminalSession>();
 const panels = new Map<string, finch.AppPanel>();
+
+function sessionKey(panelId: string, paneId: string): string {
+  return `${panelId}:${paneId}`;
+}
+
+function messagePaneId(message: PanelMessage): string {
+  const value = typeof message.paneId === 'string' ? message.paneId : 'main';
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(value) ? value : 'main';
+}
 const PREFERENCES_FILE = 'appearance.json';
 let appearancePrefs: AppearancePreferences = { ...DEFAULT_APPEARANCE };
 const MAX_TRANSCRIPT = 1_000_000;
@@ -397,7 +409,7 @@ function resolveCwd(message: PanelMessage, panel: finch.AppPanel): string {
   const payload = readPayload(panel);
   const payloadCwd = payload ? String(payload.cwd ?? '').trim() : '';
   const home = process.env.HOME || process.env.USERPROFILE || process.cwd();
-  const candidate = payloadCwd || requested || home;
+  const candidate = requested || payloadCwd || home;
   return path.isAbsolute(candidate) ? candidate : home;
 }
 
@@ -446,6 +458,9 @@ function startBackend(ctx: finch.MiniToolContext, panel: finch.AppPanel, session
   session.transcript = '';
   session.pendingOutput = '';
   const generation = session.generation;
+  const output = (type: string, extra: Record<string, unknown>) => {
+    void safePost(panel, { type, paneId: session.paneId, ...extra });
+  };
   try {
     const backend = new NodePtyBackend(session.cwd, session.cols, session.rows);
     session.backend = backend;
@@ -453,11 +468,8 @@ function startBackend(ctx: finch.MiniToolContext, panel: finch.AppPanel, session
       if (session.generation !== generation) return;
       appendTranscript(session, data);
       flushInjection(session, generation);
-      if (session.ready && session.visible) {
-        void safePost(panel, { type: 'terminalData', data });
-      } else {
-        session.pendingOutput += data;
-      }
+      if (session.ready && session.visible) output('terminalData', { data });
+      else session.pendingOutput += data;
     });
     const exitDisposable = backend.onExit((event) => {
       dataDisposable.dispose();
@@ -466,24 +478,28 @@ function startBackend(ctx: finch.MiniToolContext, panel: finch.AppPanel, session
       session.backend = undefined;
       const marker = `\r\n[process exited with code ${event.exitCode}]\r\n`;
       appendTranscript(session, marker);
-      if (session.ready && session.visible) void safePost(panel, { type: 'terminalData', data: marker });
+      if (session.ready && session.visible) output('terminalData', { data: marker });
       else session.pendingOutput += marker;
-      void safePost(panel, { type: 'terminalExit', exitCode: event.exitCode });
+      output('terminalExit', { exitCode: event.exitCode });
     });
-    void safePost(panel, { type: 'terminalStarted', cwd: session.cwd });
+    output('terminalStarted', { cwd: session.cwd });
     if (session.injection) setTimeout(() => flushInjection(session, generation), INJECTION_FALLBACK);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     ctx.logger.error(`Could not start PTY: ${message}`);
-    void safePost(panel, { type: 'terminalError', message });
+    output('terminalError', { message });
   }
 }
 
 async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, raw: unknown): Promise<void> {
   const message = raw as PanelMessage;
-  let session = sessions.get(panel.id);
+  const paneId = messagePaneId(message);
+  const key = sessionKey(panel.id, paneId);
+  let session = sessions.get(key);
   if (!session) {
     session = {
+      panelId: panel.id,
+      paneId,
       cwd: resolveCwd(message, panel),
       cols: 80,
       rows: 24,
@@ -493,17 +509,26 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       visible: panel.visible,
       generation: 0,
     };
-    sessions.set(panel.id, session);
+    sessions.set(key, session);
   }
 
   switch (message.type) {
     case 'panelReady': {
+      if (paneId === 'main' && session.ready) {
+        // A webview reload starts a fresh layout. Split processes cannot be
+        // restored into that layout, so do not leave unreachable shells alive.
+        for (const [otherKey, other] of sessions) {
+          if (other.panelId !== panel.id || other.paneId === 'main') continue;
+          stopBackend(other);
+          sessions.delete(otherKey);
+        }
+      }
       session.ready = true;
       session.cwd = resolveCwd(message, panel);
       session.cols = normalizeDimension(message.cols, session.cols, 500);
       session.rows = normalizeDimension(message.rows, session.rows, 200);
       const payload = readPayload(panel);
-      const command = payload && typeof payload.command === 'string' ? payload.command : '';
+      const command = payload && paneId === 'main' && typeof payload.command === 'string' ? payload.command : '';
       // Stage it once per panel: a webview reload replays panelReady with the
       // same payload, and re-typing the command then would surprise the user.
       if (command && !session.injectionConsumed) {
@@ -512,6 +537,7 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       }
       await safePost(panel, {
         type: 'terminalInit',
+        paneId,
         data: session.transcript,
         cwd: session.cwd,
         running: Boolean(session.backend),
@@ -532,6 +558,10 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
     case 'terminalRestart':
       startBackend(ctx, panel, session);
       return;
+    case 'closePane':
+      stopBackend(session);
+      sessions.delete(key);
+      return;
     case 'newTab': {
       const created = ctx.ui.createPanel({ instanceMode: 'multiple', payload: { cwd: session.cwd } });
       await created.reveal();
@@ -542,10 +572,11 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       if (!requestId) return;
       try {
         const paths = saveDroppedFiles(ctx, message.files);
-        await safePost(panel, { type: 'droppedFiles', requestId, paths });
+        await safePost(panel, { type: 'droppedFiles', paneId, requestId, paths });
       } catch (error) {
         await safePost(panel, {
           type: 'droppedFiles',
+          paneId,
           requestId,
           error: error instanceof Error ? error.message : String(error),
         });
@@ -594,7 +625,7 @@ async function handleMessage(ctx: finch.MiniToolContext, panel: finch.AppPanel, 
       const liveCwd = session.backend ? readProcessCwd(session.backend.pid) : undefined;
       if (liveCwd && liveCwd !== session.cwd) {
         session.cwd = liveCwd;
-        void safePost(panel, { type: 'terminalCwd', cwd: liveCwd });
+        void safePost(panel, { type: 'terminalCwd', paneId, cwd: liveCwd });
       }
       const reportedCwd = typeof message.cwd === 'string' && path.isAbsolute(message.cwd) ? message.cwd : undefined;
       const cwds = [...new Set([session.cwd, reportedCwd].filter((value): value is string => Boolean(value)))];
@@ -637,7 +668,7 @@ export function activate(ctx: finch.MiniToolContext): void {
 
   ctx.subscriptions.push(ctx.ui.onDidOpenPanel((panel) => {
     panels.set(panel.id, panel);
-    const existing = sessions.get(panel.id);
+    const existing = sessions.get(sessionKey(panel.id, 'main'));
     if (existing) existing.visible = panel.visible;
     setPanelToolbar(panel, appearancePrefs, usesChinese(ctx));
 
@@ -648,20 +679,23 @@ export function activate(ctx: finch.MiniToolContext): void {
     }));
 
     ctx.subscriptions.push(panel.onDidChangeVisibility((visible) => {
-      const session = sessions.get(panel.id);
-      if (!session) return;
-      session.visible = visible;
-      if (visible && session.ready && session.pendingOutput) {
-        const data = session.pendingOutput;
-        session.pendingOutput = '';
-        void safePost(panel, { type: 'terminalData', data });
+      for (const session of sessions.values()) {
+        if (session.panelId !== panel.id) continue;
+        session.visible = visible;
+        if (visible && session.ready && session.pendingOutput) {
+          const data = session.pendingOutput;
+          session.pendingOutput = '';
+          void safePost(panel, { type: 'terminalData', paneId: session.paneId, data });
+        }
       }
     }));
 
     ctx.subscriptions.push(panel.onDidDispose(() => {
-      const session = sessions.get(panel.id);
-      if (session) stopBackend(session);
-      sessions.delete(panel.id);
+      for (const [key, session] of sessions) {
+        if (session.panelId !== panel.id) continue;
+        stopBackend(session);
+        sessions.delete(key);
+      }
       panels.delete(panel.id);
     }));
   }));
@@ -670,14 +704,14 @@ export function activate(ctx: finch.MiniToolContext): void {
   // the user when they cd inside the terminal. Polling is shell-agnostic and
   // avoids injecting hooks into user rc files.
   const cwdPollTimer = setInterval(() => {
-    for (const [id, session] of sessions) {
+    for (const session of sessions.values()) {
       const pid = session.backend?.pid;
-      const panel = panels.get(id);
+      const panel = panels.get(session.panelId);
       if (!pid || !panel) continue;
       const cwd = readProcessCwd(pid);
       if (cwd && cwd !== session.cwd) {
         session.cwd = cwd;
-        void safePost(panel, { type: 'terminalCwd', cwd });
+        void safePost(panel, { type: 'terminalCwd', paneId: session.paneId, cwd });
       }
     }
   }, CWD_POLL_INTERVAL);

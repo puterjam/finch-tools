@@ -65,7 +65,7 @@ body {
   color: var(--terminal-text);
   font-family: var(--finch-font-body, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
-#terminal {
+.terminal {
   position: relative;
   width: 100%;
   height: calc(100% - 8px);
@@ -73,7 +73,7 @@ body {
   padding: 8px;
   background: var(--terminal-bg);
 }
-#terminal[data-drop-active]::after {
+.terminal[data-drop-active]::after {
   content: "";
   position: absolute;
   inset: 4px;
@@ -82,49 +82,49 @@ body {
   border-radius: 6px;
   pointer-events: none;
 }
-#terminal .xterm { height: 100%; }
-#terminal .xterm-rows {
+.terminal .xterm { height: 100%; }
+.terminal .xterm-rows {
   -webkit-font-smoothing: antialiased;
   font-variant-ligatures: none;
 }
 /* Tint the intact grid once, including RGB backgrounds and blank cells. */
-#terminal .xterm-selection {
+.terminal .xterm-selection {
   opacity: var(--terminal-selection-inactive-opacity, .2);
 }
-#terminal .xterm.focus .xterm-selection {
+.terminal .xterm.focus .xterm-selection {
   opacity: var(--terminal-selection-active-opacity, .34);
 }
-#terminal .xterm,
-#terminal .xterm-viewport,
-#terminal .xterm-screen {
+.terminal .xterm,
+.terminal .xterm-viewport,
+.terminal .xterm-screen {
   background-color: var(--terminal-bg) !important;
 }
 /* xterm may render either the native viewport scrollbar or its own DOM rail. */
-#terminal .xterm-viewport {
+.terminal .xterm-viewport {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
-#terminal[data-scrolling] .xterm-viewport {
+.terminal[data-scrolling] .xterm-viewport {
   scrollbar-color: var(--terminal-scrollbar-thumb) transparent;
 }
-#terminal .xterm-viewport::-webkit-scrollbar { width: 4px; }
-#terminal .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
-#terminal .xterm-viewport::-webkit-scrollbar-thumb {
+.terminal .xterm-viewport::-webkit-scrollbar { width: 4px; }
+.terminal .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+.terminal .xterm-viewport::-webkit-scrollbar-thumb {
   min-height: 28px;
   border: 0;
   border-radius: 999px;
   background: transparent;
 }
-#terminal[data-scrolling] .xterm-viewport::-webkit-scrollbar-thumb {
+.terminal[data-scrolling] .xterm-viewport::-webkit-scrollbar-thumb {
   background: var(--terminal-scrollbar-thumb);
 }
-#terminal[data-scrolling] .xterm-viewport::-webkit-scrollbar-thumb:hover {
+.terminal[data-scrolling] .xterm-viewport::-webkit-scrollbar-thumb:hover {
   background: var(--terminal-scrollbar-thumb-hover);
 }
-#terminal .xterm-decoration-overview-ruler {
+.terminal .xterm-decoration-overview-ruler {
   display: none !important;
 }
-#terminal .xterm-scrollable-element > .scrollbar {
+.terminal .xterm-scrollable-element > .scrollbar {
   width: 4px !important;
   margin: 3px -3px 3px 0;
   border-radius: 999px;
@@ -132,17 +132,90 @@ body {
   opacity: 0 !important;
   transition: opacity 160ms ease !important;
 }
-#terminal[data-scrolling] .xterm-scrollable-element > .scrollbar {
+.terminal[data-scrolling] .xterm-scrollable-element > .scrollbar {
   opacity: .72 !important;
 }
-#terminal[data-scrolling] .xterm-scrollable-element > .scrollbar:hover {
+.terminal[data-scrolling] .xterm-scrollable-element > .scrollbar:hover {
   opacity: 1 !important;
 }
-#terminal .xterm-scrollable-element > .scrollbar > div {
+.terminal .xterm-scrollable-element > .scrollbar > div {
   border: 0 !important;
   border-radius: 999px !important;
   background: var(--terminal-scrollbar-thumb) !important;
 }
-#terminal .xterm-scrollable-element > .scrollbar:hover > div {
+.terminal .xterm-scrollable-element > .scrollbar:hover > div {
   background: var(--terminal-scrollbar-thumb-hover) !important;
+}
+
+#terminals { width: 100%; height: 100%; overflow: hidden; }
+.terminal-pane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--terminal-bg);
+}
+.terminal-split { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.terminal-split.row { flex-direction: row; }
+.terminal-split.column { flex-direction: column; }
+.split-child { flex-basis: 0; min-width: 0; min-height: 0; overflow: hidden; }
+.split-divider {
+  position: relative;
+  z-index: 6;
+  flex: 0 0 5px;
+  align-self: stretch;
+  touch-action: none;
+  outline: none;
+}
+.split-divider::after {
+  content: "";
+  position: absolute;
+  background: var(--finch-border-subtle, var(--terminal-border));
+}
+.terminal-split.row > .split-divider { cursor: col-resize; }
+.terminal-split.row > .split-divider::after { top: 0; bottom: 0; left: 2px; width: 1px; }
+.terminal-split.column > .split-divider { cursor: row-resize; }
+.terminal-split.column > .split-divider::after { left: 0; right: 0; top: 2px; height: 1px; }
+.split-divider:hover::after,
+.split-divider:focus-visible::after,
+.split-divider[data-dragging]::after { background: var(--finch-accent, #1372da); }
+
+#terminal-context-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 188px;
+  padding: 4px;
+  border: 1px solid var(--finch-border, #45454b);
+  border-radius: var(--finch-radius-md, 8px);
+  background: var(--finch-bg-elevated, #26262b);
+  color: var(--finch-text-primary, #eeeeee);
+  box-shadow: var(--finch-shadow-md, 0 8px 28px #0005);
+  font: 12px/1.4 var(--finch-font-body, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  user-select: none;
+}
+#terminal-context-menu[hidden] { display: none; }
+.context-item {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--finch-radius-sm, 5px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  outline: none;
+}
+.context-item:hover:not(:disabled),
+.context-item:focus-visible { background: var(--finch-bg-hover, #ffffff12); }
+.context-item:active:not(:disabled) { background: var(--finch-bg-active, #ffffff1c); }
+.context-item:disabled { color: var(--finch-text-tertiary, #77777e); opacity: .55; }
+.context-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--finch-border-subtle, var(--finch-border, #45454b));
 }

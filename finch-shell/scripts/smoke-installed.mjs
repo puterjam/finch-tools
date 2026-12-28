@@ -79,12 +79,18 @@ const send = async (message) => {
 };
 await send({ type: 'panelReady', cwd: contextCwd, cols: 100, rows: 30 });
 await new Promise((resolve) => setTimeout(resolve, 250));
+await send({ type: 'panelReady', paneId: 'split', cwd: contextCwd, cols: 60, rows: 20 });
+await new Promise((resolve) => setTimeout(resolve, 250));
+await send({ type: 'terminalInput', paneId: 'split', data: "printf 'SPLIT_PTY_OK\\n'\n" });
 await send({ type: 'terminalInput', data: "printf 'PANEL_SMOKE_OK\\n'\nexit\n" });
 
 const deadline = Date.now() + 5000;
 while (Date.now() < deadline) {
-  const transcript = output.filter((item) => item.type === 'terminalData').map((item) => item.data).join('');
-  if (transcript.includes('PANEL_SMOKE_OK')) {
+  const mainTranscript = output.filter((item) => item.type === 'terminalData' && (!item.paneId || item.paneId === 'main')).map((item) => item.data).join('');
+  const splitTranscript = output.filter((item) => item.type === 'terminalData' && item.paneId === 'split').map((item) => item.data).join('');
+  if (mainTranscript.includes('PANEL_SMOKE_OK') && splitTranscript.includes('SPLIT_PTY_OK')) {
+    if (mainTranscript.includes('SPLIT_PTY_OK')) throw new Error('Split PTY output leaked into the main pane');
+    await send({ type: 'closePane', paneId: 'split' });
     for (const listener of disposeListeners) listener();
     extension.deactivate?.();
     console.log('INSTALLED_PANEL_PTY_OK');
