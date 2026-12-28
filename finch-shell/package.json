@@ -1,6 +1,6 @@
 {
   "name": "finch-shell",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "An interactive terminal panel for Finch powered by xterm.js and a native PTY.",
   "author": {
     "name": "PuterJam",
@@ -102,6 +102,10 @@
               {
                 "id": "font:cascadia-code",
                 "label": "Cascadia Code"
+              },
+              {
+                "id": "font:ubuntu-mono",
+                "label": "Ubuntu Mono"
               }
             ]
           },
@@ -158,6 +162,7 @@
   },
   "devDependencies": {
     "@finchtoys/minitool-api": "^0.3.5",
+    "@fontsource/ubuntu-mono": "6.0.0",
     "@homebridge/node-pty-prebuilt-multiarch": "^0.14.1",
     "@types/node": "^26.1.0",
     "@xterm/addon-fit": "^0.11.0",

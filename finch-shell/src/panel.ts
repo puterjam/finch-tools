@@ -68,6 +68,7 @@ const webFontFamilies: Partial<Record<FontId, string>> = {
   'iosevka-term': 'Finch Iosevka Term',
   'jetbrains-mono': 'Finch JetBrains Mono',
   'cascadia-code': 'Finch Cascadia Code',
+  'ubuntu-mono': 'Ubuntu Mono',
 };
 let fontApplySequence = 0;
 
@@ -81,6 +82,9 @@ async function applyFont(fontId: FontId): Promise<void> {
       await Promise.all([
         document.fonts.load(`400 ${size}px "${family}"`),
         document.fonts.load(`700 ${size}px "${family}"`),
+        fontId === 'iosevka-term' && isMacPlatform
+          ? document.fonts.load(`400 ${size}px "Finch Terminal Han"`, '中').catch(() => [])
+          : undefined,
       ]);
     } catch {
       // A missing bundled font falls through to the next family in the stack.
@@ -248,6 +252,9 @@ function resolveTheme(themeId: ThemeId): ResolvedTheme {
 const initialFont = fontOption(selectedFont);
 const terminal = new Terminal({
   allowProposedApi: false,
+  // Keep glyph coverage in the WebGL atlas instead of thresholding edge
+  // pixels against the background. The theme itself stays opaque.
+  allowTransparency: isMacPlatform,
   cursorBlink: true,
   cursorStyle: 'block',
   convertEol: false,
@@ -505,21 +512,24 @@ terminal.attachCustomKeyEventHandler((event) => {
 // ── Ctrl/Cmd-click to open a URL or a local path ────────────────────────────
 // Underlining every link all the time would fight with the terminal's own
 // colouring, so links stay invisible until the modifier is down, exactly like
-// an editor. xterm tracks reassignment of `decorations`, so a hovered link
-// restyles the moment the key state changes.
-const isMac = /mac|iphone|ipad/i.test(navigator.userAgent);
+// an editor. xterm installs setters on the hovered link's decorations;
+// replacing the object disconnects those setters until the next hover.
 
 let modifierHeld = false;
 const liveLinks = new Set<ILink>();
 
 function hasModifier(event: { ctrlKey: boolean; metaKey: boolean }): boolean {
-  return isMac ? event.metaKey : event.ctrlKey;
+  return isMacPlatform ? event.metaKey : event.ctrlKey;
 }
 
 function setModifier(held: boolean): void {
   if (held === modifierHeld) return;
   modifierHeld = held;
-  for (const link of liveLinks) link.decorations = { pointerCursor: held, underline: held };
+  for (const { decorations } of liveLinks) {
+    if (!decorations) continue;
+    decorations.pointerCursor = held;
+    decorations.underline = held;
+  }
 }
 
 interface CellRef {
@@ -595,12 +605,12 @@ terminal.registerLinkProvider({
   },
 });
 
-window.addEventListener('keydown', (event) => {
-  if (hasModifier(event)) setModifier(true);
-});
-window.addEventListener('keyup', (event) => {
-  if (!hasModifier(event)) setModifier(false);
-});
+function syncModifier(event: KeyboardEvent | MouseEvent): void {
+  setModifier(hasModifier(event));
+}
+window.addEventListener('keydown', syncModifier, true);
+window.addEventListener('keyup', syncModifier, true);
+terminalRoot.addEventListener('mousemove', syncModifier, true);
 window.addEventListener('blur', () => setModifier(false));
 
 terminal.onData((data) => post({ type: 'terminalInput', data }));

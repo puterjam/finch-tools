@@ -6,7 +6,7 @@ Open a real interactive terminal inside Finch. It starts in the current workspac
 
 Open **Shell** from Finch's Panel launcher, or ask Finch to open a terminal. Every open creates an independent Panel tab and shell process. Use **New tab** to open another terminal tab, and the clear button to clear the visible terminal buffer. Dropping files onto the terminal pastes their paths so terminal apps can use them.
 
-Use the font and theme menus on the right side of the toolbar to change the terminal appearance. Themes include **Follow app**, **Cursor Dark**, **Cursor Light**, **One Dark**, **One Light**, **Catppuccin Mocha**, and **Catppuccin Latte**. Fonts include **System default**, **Iosevka Term**, **JetBrains Mono**, and **Cascadia Code**. Your choices persist and apply to every open terminal panel. The bundled fonts are licensed under the SIL Open Font License 1.1.
+Use the font and theme menus on the right side of the toolbar to change the terminal appearance. Themes include **Follow app**, **Cursor Dark**, **Cursor Light**, **One Dark**, **One Light**, **Catppuccin Mocha**, and **Catppuccin Latte**. Fonts include **System default**, **Iosevka Term**, **JetBrains Mono**, **Cascadia Code**, and **Ubuntu Mono**. Your choices persist and apply to every open terminal panel. Ubuntu Mono uses the Ubuntu Font Licence 1.0. The other bundled fonts are licensed under the SIL Open Font License 1.1.
 
 Select text with the mouse, then copy with `Ctrl+Shift+C` and paste with `Ctrl+Shift+V` (`Cmd+C` and `Cmd+V` on macOS). Plain `Ctrl+C` still sends an interrupt to the running program, as in any terminal.
 
@@ -28,7 +28,7 @@ The package includes native runtimes for macOS (Apple Silicon and Intel), Window
 
 从 Finch 的 Panel 启动器打开「终端」，也可以直接让 Finch 打开终端。每次打开都会新建独立的 Panel 标签和 shell 进程。使用「新建标签页」再打开一个终端标签，使用清空按钮清除当前可见缓冲区。把文件拖到终端上会把文件路径粘贴到输入中，供终端程序使用。
 
-工具栏右侧的字体和主题菜单可以切换终端外观。主题包括**跟随应用**、**Cursor Dark**、**Cursor Light**、**One Dark**、**One Light**、**Catppuccin Mocha** 和 **Catppuccin Latte**；字体包括**系统默认**、**Iosevka Term**、**JetBrains Mono** 和 **Cascadia Code**。选择会保存，并对所有打开的终端面板生效。随包字体采用 SIL Open Font License 1.1 授权。
+工具栏右侧的字体和主题菜单可以切换终端外观。主题包括**跟随应用**、**Cursor Dark**、**Cursor Light**、**One Dark**、**One Light**、**Catppuccin Mocha** 和 **Catppuccin Latte**；字体包括**系统默认**、**Iosevka Term**、**JetBrains Mono**、**Cascadia Code** 和 **Ubuntu Mono**。选择会保存，并对所有打开的终端面板生效。Ubuntu Mono 采用 Ubuntu Font Licence 1.0，其余随包字体采用 SIL Open Font License 1.1 授权。
 
 用鼠标选中文本后，可用 `Ctrl+Shift+C` 复制、`Ctrl+Shift+V` 粘贴（macOS 为 `Cmd+C` 与 `Cmd+V`）。单独的 `Ctrl+C` 仍然向正在运行的程序发送中断信号，与常规终端一致。
 

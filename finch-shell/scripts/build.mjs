@@ -49,7 +49,25 @@ await build({
         const source = await readFile(path, 'utf8');
         const check = '!se&&this._config.fontSize>=12&&!this._config.allowTransparency';
         if (!source.includes(check)) throw new Error('Review underline halo patch for this xterm version');
-        return { contents: source.replace(check, '!1&&this._config.fontSize>=12&&!this._config.allowTransparency'), loader: 'js' };
+        // Correct partial coverage once per cached glyph, not per frame. Keep
+        // solid stems and box drawing intact. Light themes need fuller edges
+        // than reverse type; the atlas is already keyed by theme background.
+        const atlas = 'let m=this._findGlyphBoundingBox(g,';
+        if (!source.includes(atlas)) throw new Error('Review glyph coverage for this xterm version');
+        const coverage = `
+          if (!se && this._config.allowTransparency) {
+            const bg = this._config.colors.background.rgba;
+            const light = 0.2126 * (bg >>> 24) + 0.7152 * (bg >>> 16 & 255) + 0.0722 * (bg >>> 8 & 255) >= 128;
+            const pixels = g.data;
+            if (light || (this._config.fontFamily.includes('Finch Iosevka Term') && (we.rgba & 255) === 255)) {
+              for (let i = 3; i < pixels.length; i += 4) {
+                const a = pixels[i];
+                if (a && a < 255) pixels[i] = light ? a * (1.44 - 0.44 * a / 255) : a * (0.6 + 0.4 * a / 255);
+              }
+            }
+          }`;
+        return { contents: source.replace(check, '!1&&this._config.fontSize>=12&&!this._config.allowTransparency')
+          .replace(atlas, coverage + atlas), loader: 'js' };
       });
     },
   }],
@@ -66,6 +84,7 @@ await build({
 await cp(path.join(root, 'src/panel.html'), path.join(dist, 'panel.html'));
 await mkdir(path.join(dist, 'fonts'), { recursive: true });
 await cp(path.join(root, 'src/fonts/OFL.txt'), path.join(dist, 'fonts/OFL.txt'));
+await cp(path.join(root, 'node_modules/@fontsource/ubuntu-mono/LICENSE'), path.join(dist, 'fonts/UFL.txt'));
 
 /** Copy one node-pty flavour's JS loader next to the host bundle. */
 async function stageRuntime(sourceRoot, dirName) {

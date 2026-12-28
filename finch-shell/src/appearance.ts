@@ -9,7 +9,7 @@ export const THEME_IDS = [
 ] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
-export const FONT_IDS = ['system', 'iosevka-term', 'jetbrains-mono', 'cascadia-code'] as const;
+export const FONT_IDS = ['system', 'iosevka-term', 'jetbrains-mono', 'cascadia-code', 'ubuntu-mono'] as const;
 export type FontId = (typeof FONT_IDS)[number];
 
 export interface AppearancePreferences {
@@ -59,7 +59,7 @@ export interface ThemeOption {
 // configured with e.g. `theme = Cursor Dark` render. Selection is a translucent
 // tint over the terminal background so ANSI backgrounds survive while selecting.
 const CURSOR_DARK: TerminalPalette = {
-  background: '#141414',
+  background: '#191919',
   foreground: '#D4D4D4',
   cursor: '#D4D4D4',
   selection: '#D4D4D4',
@@ -228,12 +228,18 @@ export interface FontOption {
   readonly lineHeight: number;
 }
 
+function systemMono(platform: string): string {
+  if (/Mac/i.test(platform)) return 'Menlo, "SF Mono", Monaco, monospace';
+  if (/Win/i.test(platform)) return 'Consolas, "Cascadia Mono", "Lucida Console", monospace';
+  return '"DejaVu Sans Mono", "Liberation Mono", "Ubuntu Mono", monospace';
+}
+
 export const FONT_OPTIONS: readonly FontOption[] = [
   {
     id: 'system',
     name: 'System default',
     nameZh: '系统默认',
-    cssFamily: '"SF Mono", Menlo, Monaco, Consolas, "PingFang SC", "Microsoft YaHei", monospace',
+    cssFamily: systemMono(typeof navigator === 'undefined' ? '' : navigator.platform),
     fontSizeMac: 13,
     fontSizeOther: 13,
     lineHeight: 1,
@@ -241,7 +247,7 @@ export const FONT_OPTIONS: readonly FontOption[] = [
   {
     id: 'iosevka-term',
     name: 'Iosevka Term',
-    cssFamily: '"Finch Iosevka Term", "Iosevka Term", "PingFang SC", "Microsoft YaHei", monospace',
+    cssFamily: '"Finch Iosevka Term", "Iosevka Term", "Finch Terminal Han", "PingFang SC", "Microsoft YaHei", monospace',
     fontSizeMac: 13,
     fontSizeOther: 13,
     // Ghostty rounds Iosevka's 16.25px line box to 16.5px at 2x (33 device px);
@@ -260,6 +266,14 @@ export const FONT_OPTIONS: readonly FontOption[] = [
     id: 'cascadia-code',
     name: 'Cascadia Code',
     cssFamily: '"Finch Cascadia Code", "Cascadia Code", "PingFang SC", "Microsoft YaHei", monospace',
+    fontSizeMac: 13,
+    fontSizeOther: 13,
+    lineHeight: 1,
+  },
+  {
+    id: 'ubuntu-mono',
+    name: 'Ubuntu Mono',
+    cssFamily: '"Ubuntu Mono", "PingFang SC", "Microsoft YaHei", monospace',
     fontSizeMac: 13,
     fontSizeOther: 13,
     lineHeight: 1,

@@ -1,3 +1,6 @@
+@import '@fontsource/ubuntu-mono/400.css';
+@import '@fontsource/ubuntu-mono/700.css';
+
 @font-face {
   font-family: "Finch Iosevka Term";
   src: local("Iosevka-Term"), local("Iosevka Term Regular"), url("./fonts/iosevka-term-400.woff2") format("woff2");
@@ -11,6 +14,13 @@
   font-weight: 700;
   font-style: normal;
   font-display: swap;
+}
+/* Keep the fallback face regular even in bold Latin runs. */
+@font-face {
+  font-family: "Finch Terminal Han";
+  src: local("PingFangSC-Regular");
+  font-weight: 400 700;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+F900-FAFF, U+FF01-FF60;
 }
 @font-face {
   font-family: "Finch JetBrains Mono";
